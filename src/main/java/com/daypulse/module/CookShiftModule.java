@@ -1,5 +1,6 @@
 package com.daypulse.module;
 
+import com.daypulse.app.AppContext;
 import com.daypulse.core.DayPulseModule;
 import com.daypulse.core.MotionSettings;
 import com.daypulse.ui.EmptyWorkspaceCard;
@@ -18,13 +19,13 @@ public class CookShiftModule extends DayPulseModule {
     private final MotionSettings motionSettings;
     private EmptyWorkspaceCard card;
 
-    public CookShiftModule(MotionSettings motionSettings) {
+    public CookShiftModule(AppContext context) {
         super(
                 "cookshift",
                 "CookShift",
                 "Recipe scaling, conversions, nutrition estimates, and multi-dish timing",
                 "chip-mint");
-        this.motionSettings = motionSettings;
+        this.motionSettings = context.getMotionSettings();
     }
 
     @Override

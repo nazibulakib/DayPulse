@@ -1,6 +1,5 @@
 package com.daypulse.app;
 
-import com.daypulse.core.MotionSettings;
 import com.daypulse.core.ThemeMode;
 import com.daypulse.module.CookShiftModule;
 import com.daypulse.module.MorningPulseModule;
@@ -20,8 +19,8 @@ import java.util.logging.Logger;
 
 /**
  * Main JavaFX Application class for DayPulse.
- * Bootstraps bundled fonts, registers workspace modules, applies CSS themes,
- * and configures the responsive main window.
+ * Composes {@link AppContext}, loads bundled fonts, registers workspace modules,
+ * applies CSS themes, and configures the responsive main window.
  */
 public class DayPulseApp extends Application {
 
@@ -45,23 +44,23 @@ public class DayPulseApp extends Application {
     public void start(Stage stage) {
         FontLoader.loadBundledFonts();
 
-        MotionSettings motionSettings = new MotionSettings();
+        AppContext context = AppContext.createDefault();
         ModuleRegistry registry = new ModuleRegistry(List.of(
-                new MorningPulseModule(motionSettings),
-                new VeriReadModule(motionSettings),
-                new CookShiftModule(motionSettings),
-                new VitalityModule(motionSettings),
-                new SoundPulseModule(motionSettings)
+                new MorningPulseModule(context),
+                new VeriReadModule(context),
+                new CookShiftModule(context),
+                new VitalityModule(context),
+                new SoundPulseModule(context)
         ));
 
         shell = new ShellController(
+                context,
                 registry,
-                motionSettings,
                 url -> getHostServices().showDocument(url),
                 this::applyTheme);
 
         scene = new Scene(shell.getRoot(), DEFAULT_WIDTH, DEFAULT_HEIGHT);
-        applyTheme(ThemeMode.DARK);
+        applyTheme(context.resolveActiveThemeMode());
         shell.attachShortcuts(scene);
 
         stage.setTitle("DayPulse");

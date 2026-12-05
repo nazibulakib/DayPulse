@@ -9,7 +9,7 @@ import java.util.Objects;
  * Implements a Template Method lifecycle so the shell and dock operate
  * on all modules polymorphically without knowing concrete module internals.
  */
-public abstract class DayPulseModule {
+public abstract class DayPulseModule implements DigestContributor {
 
     private final String id;
     private final String title;
@@ -93,5 +93,16 @@ public abstract class DayPulseModule {
      */
     public void refresh() {
         // Default no-op until modules wire live services in Phases 2-7.
+    }
+
+    @Override
+    public DigestSection toDigestSection() {
+        return new DigestSection(
+                id,
+                title,
+                "#7CC4FF",
+                "<p>" + com.daypulse.web.HtmlEscape.escape(subtitle) + "</p>",
+                subtitle,
+                0);
     }
 }

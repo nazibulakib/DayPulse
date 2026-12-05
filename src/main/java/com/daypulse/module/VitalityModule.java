@@ -1,5 +1,6 @@
 package com.daypulse.module;
 
+import com.daypulse.app.AppContext;
 import com.daypulse.core.DayPulseModule;
 import com.daypulse.core.MotionSettings;
 import com.daypulse.ui.EmptyWorkspaceCard;
@@ -18,13 +19,13 @@ public class VitalityModule extends DayPulseModule {
     private final MotionSettings motionSettings;
     private EmptyWorkspaceCard card;
 
-    public VitalityModule(MotionSettings motionSettings) {
+    public VitalityModule(AppContext context) {
         super(
                 "vitality",
                 "Vitality & Focus",
                 "Caffeine decay curve, sleep-safety preview, and deep focus sprints",
                 "chip-violet");
-        this.motionSettings = motionSettings;
+        this.motionSettings = context.getMotionSettings();
     }
 
     @Override

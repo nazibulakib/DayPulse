@@ -1,5 +1,6 @@
 package com.daypulse.module;
 
+import com.daypulse.app.AppContext;
 import com.daypulse.core.DayPulseModule;
 import com.daypulse.core.MotionSettings;
 import com.daypulse.ui.EmptyWorkspaceCard;
@@ -18,13 +19,13 @@ public class VeriReadModule extends DayPulseModule {
     private final MotionSettings motionSettings;
     private EmptyWorkspaceCard card;
 
-    public VeriReadModule(MotionSettings motionSettings) {
+    public VeriReadModule(AppContext context) {
         super(
                 "veriread",
                 "VeriRead",
                 "Distraction-free articles, language signals, and RSVP reader",
                 "chip-blue");
-        this.motionSettings = motionSettings;
+        this.motionSettings = context.getMotionSettings();
     }
 
     @Override

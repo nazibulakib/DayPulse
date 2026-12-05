@@ -1,5 +1,6 @@
 package com.daypulse.module;
 
+import com.daypulse.app.AppContext;
 import com.daypulse.core.DayPulseModule;
 import com.daypulse.core.MotionSettings;
 import com.daypulse.ui.EmptyWorkspaceCard;
@@ -18,13 +19,13 @@ public class SoundPulseModule extends DayPulseModule {
     private final MotionSettings motionSettings;
     private EmptyWorkspaceCard card;
 
-    public SoundPulseModule(MotionSettings motionSettings) {
+    public SoundPulseModule(AppContext context) {
         super(
                 "soundpulse",
                 "SoundPulse",
                 "Local music, live radio, Creative Commons streams, EQ, and visualizer",
                 "chip-rose");
-        this.motionSettings = motionSettings;
+        this.motionSettings = context.getMotionSettings();
     }
 
     @Override

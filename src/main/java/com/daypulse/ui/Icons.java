@@ -53,6 +53,16 @@ public final class Icons {
         return path("M6.7 5.3a1 1 0 0 1 1.4 0L12 9.2l3.9-3.9a1 1 0 1 1 1.4 1.4L13.4 10.6l3.9 3.9a1 1 0 0 1-1.4 1.4L12 12l-3.9 3.9a1 1 0 0 1-1.4-1.4l3.9-3.9-3.9-3.9a1 1 0 0 1 0-1.4Z", 0.75);
     }
 
+    /** Settings gear icon. */
+    public static SVGPath settingsGear() {
+        return path("M10.4 3.5h3.2l.5 2c.5.18.96.45 1.38.78l1.94-.64 1.6 2.77-1.45 1.38c.06.39.09.79.09 1.2s-.03.82-.09 1.21l1.45 1.38-1.6 2.77-1.94-.64c-.42.33-.88.6-1.38.78l-.5 2h-3.2l-.5-2a6.4 6.4 0 0 1-1.38-.78l-1.94.64-1.6-2.77 1.45-1.38A6.5 6.5 0 0 1 6.34 11c0-.41.03-.81.09-1.21L4.98 8.4l1.6-2.77 1.94.64c.42-.33.88-.6 1.38-.78l.5-2ZM12 8.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2Z", 0.78);
+    }
+
+    /** Dev/demo sliders icon. */
+    public static SVGPath slidersDemo() {
+        return path("M5 6.5h14a1 1 0 1 1 0 2H5a1 1 0 1 1 0-2Zm0 4.5h14a1 1 0 1 1 0 2H5a1 1 0 1 1 0-2Zm0 4.5h14a1 1 0 1 1 0 2H5a1 1 0 1 1 0-2ZM9 5.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4Zm6 4.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4Zm-4 4.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z", 0.78);
+    }
+
     private static SVGPath path(String data, double scale) {
         SVGPath svg = new SVGPath();
         svg.setContent(data);

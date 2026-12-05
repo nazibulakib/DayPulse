@@ -1,16 +1,26 @@
 package com.daypulse.app;
 
+import com.daypulse.core.CityLocation;
+import com.daypulse.core.DayPulseEvent;
 import com.daypulse.core.DayPulseModule;
-import com.daypulse.core.MotionSettings;
+import com.daypulse.core.DemoOverrides;
+import com.daypulse.core.Settings;
+import com.daypulse.core.StreakState;
 import com.daypulse.core.ThemeMode;
+import com.daypulse.core.ThemePreference;
+import com.daypulse.module.DevDemoPanel;
 import com.daypulse.module.DigestOverlay;
+import com.daypulse.module.OnboardingOverlay;
+import com.daypulse.module.SettingsOverlay;
 import com.daypulse.ui.Chip;
 import com.daypulse.ui.FloatingDock;
 import com.daypulse.ui.Icons;
 import com.daypulse.ui.MotionTokens;
 import com.daypulse.ui.PlaceholderSkyPane;
 import com.daypulse.ui.Toast;
+import com.daypulse.util.TimeUtil;
 import javafx.animation.ParallelTransition;
+import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -28,22 +38,19 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 
-import java.time.LocalDate;
-import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
+import java.time.ZonedDateTime;
+import java.util.Locale;
 import java.util.function.Consumer;
 
 /**
  * Coordinates the DayPulse Daily Rhythm Hub shell: ambient sky backdrop,
  * top header bar, single-workspace viewport with parallax transitions,
- * bottom floating dock, toast notifications, and the Digest slide-over.
+ * floating dock, toast notifications, Settings, Onboarding, Dev/Demo panel, and Digest slide-over.
  */
 public class ShellController {
 
-    private static final DateTimeFormatter HEADER_DATE_FORMAT = DateTimeFormatter.ofPattern("EEEE, MMM d");
-
+    private final AppContext context;
     private final ModuleRegistry registry;
-    private final MotionSettings motionSettings;
     private final Consumer<String> externalUrlOpener;
     private final Consumer<ThemeMode> themeApplier;
 
@@ -55,38 +62,51 @@ public class ShellController {
 
     private final FloatingDock dock;
     private final DigestOverlay digestOverlay;
-    private Button themeToggleButton;
-    private Button motionToggleButton;
+    private final SettingsOverlay settingsOverlay;
+    private final DevDemoPanel devDemoPanel;
+    private final OnboardingOverlay onboardingOverlay;
 
-    private ThemeMode themeMode = ThemeMode.DARK;
+    private Label greetingLabel;
+    private Label dateLabel;
+    private Chip cityChip;
+    private Chip statusChip;
+    private Chip streakChip;
+    private Button themeToggleButton;
+
+    private ThemeMode activeThemeMode;
     private DayPulseModule activeModule;
     private int activeIndex = -1;
     private ParallelTransition activeTransition;
 
     public ShellController(
+            AppContext context,
             ModuleRegistry registry,
-            MotionSettings motionSettings,
             Consumer<String> externalUrlOpener,
             Consumer<ThemeMode> themeApplier) {
+        this.context = context;
         this.registry = registry;
-        this.motionSettings = motionSettings;
         this.externalUrlOpener = externalUrlOpener;
         this.themeApplier = themeApplier;
 
         this.dock = new FloatingDock(
                 registry.getModules(),
-                motionSettings::isReduceMotion,
+                context.getMotionSettings()::isReduceMotion,
                 this::selectModule,
                 this::toggleDigest);
 
-        this.digestOverlay = new DigestOverlay(motionSettings, this.externalUrlOpener);
+        this.digestOverlay = new DigestOverlay(context.getMotionSettings(), this.externalUrlOpener);
         this.digestOverlay.setOnCloseCallback(() -> dock.setDigestOpen(false));
 
+        this.settingsOverlay = new SettingsOverlay(context, msg -> toast.show(msg, isReduceMotion()));
+        this.devDemoPanel = new DevDemoPanel(context);
+        this.onboardingOverlay = new OnboardingOverlay(context, () ->
+                toast.show("Welcome to DayPulse", isReduceMotion()));
+
         buildLayout();
-        motionSettings.reduceMotionProperty().addListener((obs, o, reduced) -> {
-            skyPane.setReduceMotion(reduced);
-            updateMotionButtonText(reduced);
-        });
+        subscribeToBus();
+        syncFromSettings(context.getSettings());
+        syncFromDemoOverrides(context.getDemoOverrides());
+        syncStreakChip(context.getStreakTracker().getStreakState());
     }
 
     public StackPane getRoot() {
@@ -94,17 +114,35 @@ public class ShellController {
     }
 
     /**
-     * Installs shell-wide keyboard shortcuts (`Ctrl+1..5`, `Ctrl+D`, `Esc`).
+     * Installs shell-wide keyboard shortcuts ({@code Ctrl+1..5}, {@code Ctrl+D},
+     * {@code Ctrl+Shift+D}, {@code Esc}).
      */
     public void attachShortcuts(Scene scene) {
         scene.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
-            if (event.getCode() == KeyCode.ESCAPE && digestOverlay.isOpen()) {
-                digestOverlay.close();
-                dock.setDigestOpen(false);
-                event.consume();
-                return;
+            if (event.getCode() == KeyCode.ESCAPE) {
+                if (settingsOverlay.isOpen()) {
+                    settingsOverlay.close();
+                    event.consume();
+                    return;
+                }
+                if (digestOverlay.isOpen()) {
+                    digestOverlay.close();
+                    dock.setDigestOpen(false);
+                    event.consume();
+                    return;
+                }
+                if (devDemoPanel.isOpen()) {
+                    devDemoPanel.close();
+                    event.consume();
+                    return;
+                }
             }
             if (!event.isControlDown()) {
+                return;
+            }
+            if (event.getCode() == KeyCode.D && event.isShiftDown()) {
+                devDemoPanel.toggle();
+                event.consume();
                 return;
             }
             switch (event.getCode()) {
@@ -118,23 +156,23 @@ public class ShellController {
                     event.consume();
                 }
                 default -> {
-                    // Leave other Ctrl shortcuts untouched.
+                    // Leave other shortcuts unhandled.
                 }
             }
         });
     }
 
     /**
-     * Activates the initial workspace and starts the ambient sky loop.
+     * Activates the initial workspace, starts ambient sky animation, and shows first-run onboarding if needed.
      */
     public void start() {
         skyPane.start();
         registry.getByIndex(0).ifPresent(this::selectModule);
+        if (!context.getSettings().onboardingCompleted()) {
+            onboardingOverlay.show();
+        }
     }
 
-    /**
-     * Pauses or resumes ambient sky and active module animations when the stage minimizes.
-     */
     public void setWindowMinimized(boolean minimized) {
         if (minimized) {
             skyPane.stop();
@@ -164,47 +202,62 @@ public class ShellController {
 
         BorderPane.setMargin(workspaceViewport, new Insets(16, 0, 18, 0));
 
+        StackPane.setAlignment(devDemoPanel, Pos.BOTTOM_LEFT);
+        StackPane.setMargin(devDemoPanel, new Insets(0, 0, 96, 28));
+
         StackPane.setAlignment(toast, Pos.TOP_CENTER);
         StackPane.setMargin(toast, new Insets(22, 0, 0, 0));
 
-        root.getChildren().addAll(skyPane, mainChrome, digestOverlay, toast);
+        root.getChildren().addAll(
+                skyPane,
+                mainChrome,
+                devDemoPanel,
+                digestOverlay,
+                settingsOverlay,
+                onboardingOverlay,
+                toast);
     }
 
     private HBox buildTopBar() {
         VBox greetingBox = new VBox(2);
-        Label greeting = new Label(buildGreeting(LocalTime.now()));
-        greeting.getStyleClass().addAll("font-serif", "type-28");
-        Label dateLabel = new Label(LocalDate.now().format(HEADER_DATE_FORMAT));
+        greetingLabel = new Label();
+        greetingLabel.getStyleClass().addAll("font-serif", "type-28");
+        dateLabel = new Label();
         dateLabel.getStyleClass().addAll("type-12", "text-muted");
-        greetingBox.getChildren().addAll(greeting, dateLabel);
+        greetingBox.getChildren().addAll(greetingLabel, dateLabel);
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        Chip cityChip = new Chip("Dhaka", "chip-blue", null);
-        Chip statusChip = new Chip("Online", "chip-mint", Color.web("#6EE7B7"));
-        Chip streakChip = new Chip("0d streak", "chip-amber", null);
+        cityChip = new Chip("Dhaka", "chip-blue", null);
+        statusChip = new Chip("Online", "chip-mint", Color.web("#6EE7B7"));
+        streakChip = new Chip("0d streak", "chip-amber", null);
 
-        motionToggleButton = new Button("Motion: On");
-        motionToggleButton.getStyleClass().addAll("chip-btn", "type-12");
-        motionToggleButton.setAccessibleText("Toggle Reduce Motion");
-        motionToggleButton.setTooltip(new Tooltip("Toggle Reduce Motion accessibility mode"));
-        motionToggleButton.setOnAction(e -> {
-            boolean next = !motionSettings.isReduceMotion();
-            motionSettings.setReduceMotion(next);
-            toast.show(next ? "Reduce Motion enabled" : "Smooth motion enabled", next);
-        });
-        MotionTokens.installPressScale(motionToggleButton, motionSettings::isReduceMotion);
+        Button devToggleButton = new Button();
+        devToggleButton.getStyleClass().add("icon-btn");
+        devToggleButton.setAccessibleText("Toggle Dev Demo panel");
+        devToggleButton.setTooltip(new Tooltip("Dev / Demo Panel (Ctrl+Shift+D)"));
+        devToggleButton.setGraphic(Icons.slidersDemo());
+        devToggleButton.setOnAction(e -> devDemoPanel.toggle());
+        MotionTokens.installPressScale(devToggleButton, this::isReduceMotion);
 
         themeToggleButton = new Button();
         themeToggleButton.getStyleClass().add("icon-btn");
-        themeToggleButton.setAccessibleText("Toggle dark or light theme");
+        themeToggleButton.setAccessibleText("Switch theme");
         themeToggleButton.setTooltip(new Tooltip("Switch Dark / Light theme"));
         themeToggleButton.setGraphic(Icons.themeIcon(true));
-        themeToggleButton.setOnAction(e -> toggleTheme());
-        MotionTokens.installPressScale(themeToggleButton, motionSettings::isReduceMotion);
+        themeToggleButton.setOnAction(e -> quickToggleTheme());
+        MotionTokens.installPressScale(themeToggleButton, this::isReduceMotion);
 
-        HBox chips = new HBox(10, cityChip, statusChip, streakChip, motionToggleButton, themeToggleButton);
+        Button settingsButton = new Button();
+        settingsButton.getStyleClass().add("icon-btn");
+        settingsButton.setAccessibleText("Open Settings");
+        settingsButton.setTooltip(new Tooltip("Settings"));
+        settingsButton.setGraphic(Icons.settingsGear());
+        settingsButton.setOnAction(e -> settingsOverlay.open());
+        MotionTokens.installPressScale(settingsButton, this::isReduceMotion);
+
+        HBox chips = new HBox(10, cityChip, statusChip, streakChip, devToggleButton, themeToggleButton, settingsButton);
         chips.setAlignment(Pos.CENTER_RIGHT);
 
         HBox header = new HBox(16, greetingBox, spacer, chips);
@@ -216,6 +269,65 @@ public class ShellController {
         StackPane dockHolder = new StackPane(dock);
         dockHolder.setAlignment(Pos.CENTER);
         return dockHolder;
+    }
+
+    private void subscribeToBus() {
+        context.getEventBus().subscribe(DayPulseEvent.SettingsChanged.class,
+                event -> Platform.runLater(() -> syncFromSettings(event.settings())));
+        context.getEventBus().subscribe(DayPulseEvent.DemoOverridesChanged.class,
+                event -> Platform.runLater(() -> syncFromDemoOverrides(event.overrides())));
+        context.getEventBus().subscribe(DayPulseEvent.StreakUpdated.class,
+                event -> Platform.runLater(() -> syncStreakChip(event.streakState())));
+    }
+
+    private void syncFromSettings(Settings settings) {
+        CityLocation city = settings.city();
+        ZonedDateTime cityNow = TimeUtil.nowInZone(context.getClock(), city.zoneId());
+        greetingLabel.setText(TimeUtil.greetingFor(cityNow.toLocalTime(), settings.userName()));
+        dateLabel.setText(TimeUtil.formatHeaderDate(cityNow) + "  •  " + city.name());
+
+        cityChip.setText(city.name());
+        digestOverlay.setCityName(city.name());
+        skyPane.setReduceMotion(settings.reduceMotion());
+        applyTextScale(settings.textScalePercent());
+        refreshTheme();
+    }
+
+    private void syncFromDemoOverrides(DemoOverrides overrides) {
+        skyPane.setDemoOverrides(overrides);
+        boolean offline = overrides.simulateOffline();
+        statusChip.getStyleClass().removeAll("chip-mint", "chip-coral");
+        statusChip.getStyleClass().add(offline ? "chip-coral" : "chip-mint");
+        statusChip.setText(offline ? "Offline (sim)" : "Online");
+        statusChip.setDotColor(Color.web(offline ? "#FF7A7A" : "#6EE7B7"));
+        refreshTheme();
+    }
+
+    private void syncStreakChip(StreakState state) {
+        streakChip.setText(state.currentStreak() + "d streak");
+    }
+
+    private void applyTextScale(int textScalePercent) {
+        double px = 14.0 * (textScalePercent / 100.0);
+        root.setStyle(String.format(Locale.ROOT, "-fx-font-size: %.2fpx;", px));
+    }
+
+    private void refreshTheme() {
+        ThemeMode nextMode = context.resolveActiveThemeMode();
+        if (nextMode != activeThemeMode) {
+            activeThemeMode = nextMode;
+            themeApplier.accept(nextMode);
+            skyPane.setThemeMode(nextMode);
+            digestOverlay.setThemeMode(nextMode);
+            themeToggleButton.setGraphic(Icons.themeIcon(nextMode == ThemeMode.DARK));
+        }
+    }
+
+    private void quickToggleTheme() {
+        ThemeMode next = activeThemeMode == ThemeMode.DARK ? ThemeMode.LIGHT : ThemeMode.DARK;
+        ThemePreference nextPref = next == ThemeMode.DARK ? ThemePreference.DARK : ThemePreference.LIGHT;
+        context.updateSettings(context.getSettings().withThemePreference(nextPref));
+        toast.show("Theme: " + next.getDisplayName(), isReduceMotion());
     }
 
     private void selectByShortcut(int index, KeyEvent event) {
@@ -243,7 +355,6 @@ public class ShellController {
         if (previous != null) {
             previous.onHide();
         }
-
         if (!workspaceViewport.getChildren().contains(incomingView)) {
             workspaceViewport.getChildren().add(incomingView);
         }
@@ -266,7 +377,7 @@ public class ShellController {
                 outgoingView,
                 incomingView,
                 forward,
-                motionSettings.isReduceMotion(),
+                isReduceMotion(),
                 () -> {
                     workspaceViewport.getChildren().setAll(incomingView);
                     activeTransition = null;
@@ -279,27 +390,7 @@ public class ShellController {
         dock.setDigestOpen(digestOverlay.isOpen());
     }
 
-    private void toggleTheme() {
-        themeMode = (themeMode == ThemeMode.DARK) ? ThemeMode.LIGHT : ThemeMode.DARK;
-        themeApplier.accept(themeMode);
-        skyPane.setThemeMode(themeMode);
-        digestOverlay.setThemeMode(themeMode);
-        themeToggleButton.setGraphic(Icons.themeIcon(themeMode == ThemeMode.DARK));
-        toast.show("Theme: " + themeMode.getDisplayName(), motionSettings.isReduceMotion());
-    }
-
-    private void updateMotionButtonText(boolean reduced) {
-        motionToggleButton.setText(reduced ? "Motion: Reduced" : "Motion: On");
-    }
-
-    private static String buildGreeting(LocalTime time) {
-        int hour = time.getHour();
-        if (hour < 12) {
-            return "Good morning";
-        }
-        if (hour < 17) {
-            return "Good afternoon";
-        }
-        return "Good evening";
+    private boolean isReduceMotion() {
+        return context.getMotionSettings().isReduceMotion();
     }
 }

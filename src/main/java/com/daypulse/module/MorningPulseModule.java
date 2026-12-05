@@ -1,5 +1,6 @@
 package com.daypulse.module;
 
+import com.daypulse.app.AppContext;
 import com.daypulse.core.DayPulseModule;
 import com.daypulse.core.MotionSettings;
 import com.daypulse.ui.EmptyWorkspaceCard;
@@ -18,13 +19,13 @@ public class MorningPulseModule extends DayPulseModule {
     private final MotionSettings motionSettings;
     private EmptyWorkspaceCard card;
 
-    public MorningPulseModule(MotionSettings motionSettings) {
+    public MorningPulseModule(AppContext context) {
         super(
                 "morning-pulse",
                 "Morning Pulse",
                 "Weather, air quality, and best outdoor windows",
                 "chip-amber");
-        this.motionSettings = motionSettings;
+        this.motionSettings = context.getMotionSettings();
     }
 
     @Override

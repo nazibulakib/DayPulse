@@ -1,5 +1,6 @@
 package com.daypulse.ui;
 
+import com.daypulse.core.DemoOverrides;
 import com.daypulse.core.ThemeMode;
 import javafx.animation.AnimationTimer;
 import javafx.scene.canvas.Canvas;
@@ -12,20 +13,21 @@ import javafx.scene.paint.RadialGradient;
 import javafx.scene.paint.Stop;
 
 /**
- * Full-bleed Phase 0 placeholder sky gradient backdrop.
+ * Full-bleed Phase 0/1 placeholder sky gradient backdrop.
  * Renders a calm dawn/twilight atmospheric gradient with subtle soft horizon glow,
- * adapts to Dark/Light themes, and dims slightly off the Morning Pulse home view.
- * Replaced/extended by the full astronomical Living Sky Canvas in Phase 2.
+ * adapts to Dark/Light themes and Dev/Demo overrides, and dims slightly off Morning Pulse.
+ * Extended to the full astronomical Living Sky Canvas in Phase 2.
  */
 public class PlaceholderSkyPane extends StackPane {
 
     private final Canvas canvas = new Canvas();
     private ThemeMode themeMode = ThemeMode.DARK;
+    private DemoOverrides demoOverrides = DemoOverrides.none();
     private boolean calmMode = false;
     private boolean reduceMotion = false;
     private double phase = 0.0;
     private long lastFrameNanos = 0L;
-    private AnimationTimer timer;
+    private final AnimationTimer timer;
 
     public PlaceholderSkyPane() {
         getChildren().add(canvas);
@@ -68,6 +70,11 @@ public class PlaceholderSkyPane extends StackPane {
 
     public void setThemeMode(ThemeMode themeMode) {
         this.themeMode = themeMode;
+        render();
+    }
+
+    public void setDemoOverrides(DemoOverrides demoOverrides) {
+        this.demoOverrides = demoOverrides != null ? demoOverrides : DemoOverrides.none();
         render();
     }
 
@@ -139,6 +146,20 @@ public class PlaceholderSkyPane extends StackPane {
                     new Stop(1.0, Color.TRANSPARENT)
             );
             gc.setFill(morningGlow);
+            gc.fillRect(0, 0, w, h);
+        }
+
+        if (demoOverrides.aqiOverride() == DemoOverrides.AqiOverride.UNHEALTHY) {
+            gc.setFill(Color.rgb(255, 168, 76, calmMode ? 0.08 : 0.16));
+            gc.fillRect(0, 0, w, h);
+        }
+
+        if (demoOverrides.timeOfDay() == DemoOverrides.TimeOfDayOverride.GOLDEN_HOUR
+                || demoOverrides.timeOfDay() == DemoOverrides.TimeOfDayOverride.DAWN) {
+            gc.setFill(Color.rgb(255, 166, 98, calmMode ? 0.06 : 0.14));
+            gc.fillRect(0, 0, w, h);
+        } else if (demoOverrides.timeOfDay() == DemoOverrides.TimeOfDayOverride.NIGHT) {
+            gc.setFill(Color.rgb(6, 10, 24, calmMode ? 0.25 : 0.35));
             gc.fillRect(0, 0, w, h);
         }
 

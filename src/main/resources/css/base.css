@@ -27,14 +27,14 @@
     -fx-font-family: "Inter";
 }
 
-/* Type scale: 12 / 14 / 16 / 20 / 28 / 44 / 72 */
-.type-12 { -fx-font-size: 12px; }
-.type-14 { -fx-font-size: 14px; }
-.type-16 { -fx-font-size: 16px; }
-.type-20 { -fx-font-size: 20px; -fx-font-weight: bold; }
-.type-28 { -fx-font-size: 28px; -fx-font-weight: bold; }
-.type-44 { -fx-font-size: 44px; -fx-font-weight: bold; }
-.type-72 { -fx-font-size: 72px; -fx-font-weight: bold; }
+/* Type scale: 12 / 14 / 16 / 20 / 28 / 44 / 72 relative to 14px root (scales 90-130%) */
+.type-12 { -fx-font-size: 0.857em; }
+.type-14 { -fx-font-size: 1.0em; }
+.type-16 { -fx-font-size: 1.143em; }
+.type-20 { -fx-font-size: 1.429em; -fx-font-weight: bold; }
+.type-28 { -fx-font-size: 2.0em; -fx-font-weight: bold; }
+.type-44 { -fx-font-size: 3.143em; -fx-font-weight: bold; }
+.type-72 { -fx-font-size: 5.143em; -fx-font-weight: bold; }
 
 /* Radii */
 .radius-card {

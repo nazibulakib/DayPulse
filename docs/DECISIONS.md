@@ -23,3 +23,19 @@
 
 6. **WebView Hardening (`WebViewFactory` & `HtmlEscape`)**
    - All `WebView` panels disable JavaScript (`setJavaScriptEnabled(false)`), escape dynamic strings with `HtmlEscape.escape(...)`, and intercept link clicks using W3C DOM `click` listeners plus a `locationProperty` navigation guard so allowed `http://`/`https://` links open exclusively in the OS browser via `HostServices`.
+
+## Phase 1 — Core Engine
+
+7. **Explicit Redirect Loop & Streaming Byte Cap in `JdkHttpGateway`**
+   - Rather than relying on `HttpClient`'s implicit `Redirect.NORMAL` (whose hop limit uses a global system property and buffers unbounded strings before inspection), `JdkHttpGateway` configures `Redirect.NEVER` and handles up to 5 redirect hops manually, validating every `Location` target against `http`/`https` and enforcing the 3 MB body cap while streaming.
+
+8. **Gson `java.time` Adapters & Defensive Record Sanitization**
+   - `JsonStore` registers explicit `TypeAdapter` instances for `Instant`, `LocalDate`, `LocalTime`, and `ZoneId` to avoid JDK module-access failures (`InaccessibleObjectException`).
+   - `Settings.sanitized()` repairs null fields (from partial JSON edits) and clamps `caffeineHalfLifeHours` (`3.0–8.0`) and `textScalePercent` (`90–130`).
+
+9. **Proportional `em` Typography for 90–130% Text Scaling**
+   - `base.css` defines `.type-12` through `.type-72` in `em` units relative to `.root`'s `14px` baseline so adjusting the Settings text-size slider scales the entire UI proportionally via root `-fx-font-size`.
+
+10. **Meaningful Daily Streak Definition (`DailyRecord` & `StreakTracker`)**
+    - A day counts toward the streak when at least one meaningful action is recorded (`viewedPulse`, `drinksLogged > 0`, `articlesRead > 0`, `focusSessionsCompleted > 0`, `recipesScaled > 0`, or `listeningSeconds >= 600`). Corrupt vault/cache files are quarantined into `~/.daypulse/quarantine/` instead of crashing startup.
+
