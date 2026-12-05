@@ -1,0 +1,64 @@
+package com.daypulse.ui;
+
+import javafx.scene.shape.SVGPath;
+
+/**
+ * Crisp vector {@link SVGPath} icon factory used across the shell, dock, and cards.
+ */
+public final class Icons {
+
+    private Icons() {
+    }
+
+    /** Morning Pulse: sun horizon wave. */
+    public static SVGPath sunPulse() {
+        return path("M12 4.5a1 1 0 0 1 1 1v1.7a1 1 0 1 1-2 0V5.5a1 1 0 0 1 1-1Zm0 4.2a4.5 4.5 0 0 1 4.46 3.9l-2.06.01a2.5 2.5 0 0 0-4.8 0H7.54A4.5 4.5 0 0 1 12 8.7Zm-6.36-1.56a1 1 0 0 1 1.41 0l1.2 1.2a1 1 0 0 1-1.41 1.42l-1.2-1.2a1 1 0 0 1 0-1.42Zm12.72 0a1 1 0 0 1 0 1.42l-1.2 1.2a1 1 0 0 1-1.41-1.42l1.2-1.2a1 1 0 0 1 1.41 0ZM4 15.5h3.2l1.6-2.9 2.2 4.8 2.1-5.6 1.8 3.7H20a1 1 0 1 1 0 2h-5.7a1 1 0 0 1-.9-.56l-.86-1.76-1.92 5.12a1 1 0 0 1-1.84.03l-1.7-3.7-1.02 1.85A1 1 0 0 1 5.2 17.5H4a1 1 0 1 1 0-2Z", 0.95);
+    }
+
+    /** VeriRead: calm editorial page with signal bars. */
+    public static SVGPath articleRead() {
+        return path("M6 3.5h12A2.5 2.5 0 0 1 20.5 6v12a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.5 18V6A2.5 2.5 0 0 1 6 3.5Zm0 2a.5.5 0 0 0-.5.5v12a.5.5 0 0 0 .5.5h12a.5.5 0 0 0 .5-.5V6a.5.5 0 0 0-.5-.5H6Zm2.5 3h7a1 1 0 1 1 0 2h-7a1 1 0 1 1 0-2Zm0 4h7a1 1 0 1 1 0 2h-7a1 1 0 1 1 0-2Zm0 4h4.5a1 1 0 1 1 0 2H8.5a1 1 0 1 1 0-2Z", 0.92);
+    }
+
+    /** CookShift: warm pot & steam / flame silhouette. */
+    public static SVGPath cookingFlame() {
+        return path("M12.7 3.3c.3 2.1-1.2 3.4-2.1 4.8-.8 1.2-.5 2.4.4 3.2.5-.9 1.6-1.6 2.4-2.5 1.8 1.6 3.1 3.8 2.6 6.4-.5 2.7-2.8 4.8-5.6 5.1-3.3.3-6.2-2.1-6.4-5.4-.2-2.6 1.2-5 3.1-6.8 1.6-1.5 3.7-2.8 5.6-4.8ZM6 19.2a1 1 0 0 1 1-1h10a1 1 0 1 1 0 2H7a1 1 0 0 1-1-1Z", 0.95);
+    }
+
+    /** Vitality & Focus: calm cup & breathing ring. */
+    public static SVGPath vitalityFocus() {
+        return path("M5 8.5h11a1 1 0 0 1 1 1v4.2a5.5 5.5 0 0 1-5.5 5.5h-2A5.5 5.5 0 0 1 4 13.7V9.5a1 1 0 0 1 1-1Zm12 1.5h1.2A2.8 2.8 0 0 1 21 12.8a2.8 2.8 0 0 1-2.8 2.8H17v-2h1.2a.8.8 0 0 0 0-1.6H17V10ZM8.8 4.2a1 1 0 0 1 1.4 0c.7.7.7 1.8 0 2.5a1 1 0 1 1-1.4-1.4.4.4 0 0 0 0-.6 1 1 0 0 1 0-.5Zm4 0a1 1 0 0 1 1.4 0c.7.7.7 1.8 0 2.5a1 1 0 1 1-1.4-1.4.4.4 0 0 0 0-.6 1 1 0 0 1 0-.5Z", 0.95);
+    }
+
+    /** SoundPulse: balanced audio equalizer bars. */
+    public static SVGPath soundBars() {
+        return path("M5 10.5a1 1 0 0 1 1 1v3a1 1 0 1 1-2 0v-3a1 1 0 0 1 1-1Zm3.5-3.5a1 1 0 0 1 1 1v10a1 1 0 1 1-2 0V8a1 1 0 0 1 1-1ZM12 4.5a1 1 0 0 1 1 1v13a1 1 0 1 1-2 0v-13a1 1 0 0 1 1-1Zm3.5 3.5a1 1 0 0 1 1 1v8a1 1 0 1 1-2 0V9a1 1 0 0 1 1-1Zm3.5 2.5a1 1 0 0 1 1 1v3a1 1 0 1 1-2 0v-3a1 1 0 0 1 1-1Z", 0.95);
+    }
+
+    /** Daily Digest: sparkles / briefing card. */
+    public static SVGPath digestBrief() {
+        return path("M12 3.5 13.9 8.6 19 10.5l-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9L12 3.5Zm6.2 12.2.9 2.3 2.3.9-2.3.9-.9 2.3-.9-2.3-2.3-.9 2.3-.9.9-2.3ZM5.8 15.7l.7 1.7 1.7.7-1.7.7-.7 1.7-.7-1.7-1.7-.7 1.7-.7.7-1.7Z", 0.9);
+    }
+
+    /** Theme sun/moon icon. */
+    public static SVGPath themeIcon(boolean darkActive) {
+        if (darkActive) {
+            return path("M12 4.5a1 1 0 0 1 1 1v1.5a1 1 0 1 1-2 0V5.5a1 1 0 0 1 1-1Zm0 12.5a1 1 0 0 1 1 1v1.5a1 1 0 1 1-2 0V18a1 1 0 0 1 1-1Zm7.5-5a1 1 0 0 1-1 1H17a1 1 0 1 1 0-2h1.5a1 1 0 0 1 1 1ZM7 12a1 1 0 0 1-1 1H4.5a1 1 0 1 1 0-2H6a1 1 0 0 1 1 1Zm9.66-4.66a1 1 0 0 1 0 1.41l-1.06 1.06a1 1 0 1 1-1.41-1.41l1.06-1.06a1 1 0 0 1 1.41 0Zm-7.88 7.88a1 1 0 0 1 0 1.41l-1.06 1.06a1 1 0 0 1-1.41-1.41l1.06-1.06a1 1 0 0 1 1.41 0Zm7.88 1.41a1 1 0 0 1-1.41 0l-1.06-1.06a1 1 0 0 1 1.41-1.41l1.06 1.06a1 1 0 0 1 0 1.41ZM8.78 8.78a1 1 0 0 1-1.41 0L6.3 7.72a1 1 0 0 1 1.41-1.41l1.07 1.06a1 1 0 0 1 0 1.41ZM12 8.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7Z", 0.78);
+        }
+        return path("M14.2 4.3a7.8 7.8 0 0 0 5.5 11.4 8 8 0 1 1-9.4-11.2 1 1 0 0 1 1.2.4 7.7 7.7 0 0 0 2.7-.6Z", 0.78);
+    }
+
+    /** Close (X) icon. */
+    public static SVGPath closeIcon() {
+        return path("M6.7 5.3a1 1 0 0 1 1.4 0L12 9.2l3.9-3.9a1 1 0 1 1 1.4 1.4L13.4 10.6l3.9 3.9a1 1 0 0 1-1.4 1.4L12 12l-3.9 3.9a1 1 0 0 1-1.4-1.4l3.9-3.9-3.9-3.9a1 1 0 0 1 0-1.4Z", 0.75);
+    }
+
+    private static SVGPath path(String data, double scale) {
+        SVGPath svg = new SVGPath();
+        svg.setContent(data);
+        svg.setScaleX(scale);
+        svg.setScaleY(scale);
+        svg.getStyleClass().add("icon-svg");
+        return svg;
+    }
+}

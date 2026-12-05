@@ -1,0 +1,15 @@
+@media print {
+    body {
+        background: #ffffff;
+        color: #111827;
+        padding: 12mm;
+    }
+    .card {
+        border: 1px solid #d1d5db;
+        background: #ffffff;
+        break-inside: avoid;
+    }
+    a {
+        color: #1d4ed8;
+    }
+}

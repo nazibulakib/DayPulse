@@ -1,0 +1,115 @@
+/* DayPulse Digest HTML Stylesheet (WebView + Standalone Export) */
+:root {
+    --bg: #0f1629;
+    --surface: rgba(255, 255, 255, 0.05);
+    --border: rgba(255, 255, 255, 0.12);
+    --text: #e8ecf4;
+    --muted: #9aa4b8;
+    --amber: #ffb86b;
+    --blue: #7cc4ff;
+    --mint: #6ee7b7;
+    --violet: #a78bfa;
+    --rose: #f472b6;
+}
+
+body.theme-light {
+    --bg: #f7f4ee;
+    --surface: rgba(255, 255, 255, 0.85);
+    --border: rgba(27, 34, 51, 0.10);
+    --text: #1b2233;
+    --muted: #556075;
+    --amber: #b45309;
+    --blue: #0369a1;
+    --mint: #047857;
+    --violet: #6d28d9;
+    --rose: #be185d;
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    font-size: 14px;
+    line-height: 1.55;
+    padding: 24px;
+}
+
+.masthead {
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 16px;
+    margin-bottom: 20px;
+}
+
+.kicker {
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--amber);
+    font-weight: 600;
+    margin-bottom: 4px;
+}
+
+h1 {
+    font-family: Georgia, "Source Serif 4", serif;
+    font-size: 28px;
+    line-height: 1.2;
+    margin-bottom: 6px;
+}
+
+.subtitle {
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 16px 18px;
+    margin-bottom: 14px;
+}
+
+.card-title {
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    margin-bottom: 6px;
+}
+
+.card p {
+    color: var(--text);
+}
+
+.badge {
+    display: inline-block;
+    font-size: 11px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--blue);
+    margin-top: 8px;
+}
+
+footer {
+    margin-top: 22px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--muted);
+}
+
+a {
+    color: var(--blue);
+    text-decoration: none;
+}
+
+a:hover {
+    text-decoration: underline;
+}

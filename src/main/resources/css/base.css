@@ -1,0 +1,100 @@
+/* DayPulse Base Typography, Spacing, Radii, Shadows, Accessibility */
+.root {
+    -fx-font-family: "Inter";
+    -fx-font-size: 14px;
+    -fx-background-color: -dp-bg;
+    -fx-text-fill: -dp-text;
+}
+
+.label {
+    -fx-text-fill: -dp-text;
+}
+
+.text-muted {
+    -fx-text-fill: -dp-text-muted;
+}
+
+.text-subtle {
+    -fx-text-fill: -dp-text-subtle;
+}
+
+/* Editorial serif for greetings, headlines, and large numerals */
+.font-serif {
+    -fx-font-family: "Source Serif 4";
+}
+
+.font-ui {
+    -fx-font-family: "Inter";
+}
+
+/* Type scale: 12 / 14 / 16 / 20 / 28 / 44 / 72 */
+.type-12 { -fx-font-size: 12px; }
+.type-14 { -fx-font-size: 14px; }
+.type-16 { -fx-font-size: 16px; }
+.type-20 { -fx-font-size: 20px; -fx-font-weight: bold; }
+.type-28 { -fx-font-size: 28px; -fx-font-weight: bold; }
+.type-44 { -fx-font-size: 44px; -fx-font-weight: bold; }
+.type-72 { -fx-font-size: 72px; -fx-font-weight: bold; }
+
+/* Radii */
+.radius-card {
+    -fx-background-radius: 20px;
+    -fx-border-radius: 20px;
+}
+
+.radius-pill {
+    -fx-background-radius: 999px;
+    -fx-border-radius: 999px;
+}
+
+/* 3 Shadow levels */
+.shadow-sm {
+    -fx-effect: dropshadow(gaussian, -dp-shadow-sm, 10, 0.0, 0, 2);
+}
+
+.shadow-md {
+    -fx-effect: dropshadow(gaussian, -dp-shadow-md, 20, 0.0, 0, 6);
+}
+
+.shadow-lg {
+    -fx-effect: dropshadow(gaussian, -dp-shadow-lg, 34, 0.0, 0, 12);
+}
+
+/* Keyboard focus accessibility ring */
+.button:focused,
+.toggle-button:focused,
+.dock-btn:focused,
+.icon-btn:focused,
+.chip-btn:focused {
+    -fx-border-color: -dp-focus-ring;
+    -fx-border-width: 1.5px;
+}
+
+/* Clean minimalist scrollbars */
+.scroll-pane {
+    -fx-background-color: transparent;
+    -fx-background: transparent;
+    -fx-padding: 0;
+}
+
+.scroll-pane > .viewport {
+    -fx-background-color: transparent;
+}
+
+.scroll-bar:vertical,
+.scroll-bar:horizontal {
+    -fx-background-color: transparent;
+}
+
+.scroll-bar:vertical .thumb,
+.scroll-bar:horizontal .thumb {
+    -fx-background-color: -dp-border-strong;
+    -fx-background-radius: 999px;
+}
+
+.scroll-bar .increment-button,
+.scroll-bar .decrement-button {
+    -fx-padding: 0;
+    -fx-pref-height: 0;
+    -fx-pref-width: 0;
+}

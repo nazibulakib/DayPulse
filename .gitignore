@@ -1,0 +1,21 @@
+# Maven & IDE
+target/
+*.iml
+.idea/
+.vscode/
+.classpath
+.project
+.settings/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# DayPulse local user data & secrets
+.daypulse/
+secrets.json
+*.log
+
+# Packaged installers
+dist/
+out/

@@ -1,0 +1,223 @@
+/* DayPulse Design System Components */
+
+/* Fake glass surface: translucent gradient + 1px light border + soft shadow */
+.glass-pane {
+    -fx-background-color: linear-gradient(to bottom, -dp-glass-top, -dp-glass-bottom);
+    -fx-background-radius: 20px;
+    -fx-border-color: -dp-border;
+    -fx-border-width: 1px;
+    -fx-border-radius: 20px;
+    -fx-effect: dropshadow(gaussian, -dp-shadow-md, 24, 0.0, 0, 8);
+}
+
+.glass-card {
+    -fx-background-color: linear-gradient(to bottom, -dp-glass-top, -dp-glass-bottom);
+    -fx-background-radius: 20px;
+    -fx-border-color: -dp-border;
+    -fx-border-width: 1px;
+    -fx-border-radius: 20px;
+    -fx-padding: 24px;
+    -fx-effect: dropshadow(gaussian, -dp-shadow-md, 22, 0.0, 0, 6);
+}
+
+.glass-card-subtle {
+    -fx-background-color: linear-gradient(to bottom, -dp-glass-top, -dp-glass-bottom);
+    -fx-background-radius: 16px;
+    -fx-border-color: -dp-border;
+    -fx-border-width: 1px;
+    -fx-border-radius: 16px;
+    -fx-padding: 16px;
+    -fx-effect: dropshadow(gaussian, -dp-shadow-sm, 12, 0.0, 0, 3);
+}
+
+/* Status chips & pills */
+.chip {
+    -fx-background-color: linear-gradient(to bottom, -dp-glass-top, -dp-glass-bottom);
+    -fx-background-radius: 999px;
+    -fx-border-color: -dp-border;
+    -fx-border-width: 1px;
+    -fx-border-radius: 999px;
+    -fx-padding: 6px 12px;
+    -fx-cursor: default;
+}
+
+.chip-btn {
+    -fx-background-color: linear-gradient(to bottom, -dp-glass-top, -dp-glass-bottom);
+    -fx-background-radius: 999px;
+    -fx-border-color: -dp-border;
+    -fx-border-width: 1px;
+    -fx-border-radius: 999px;
+    -fx-padding: 6px 12px;
+    -fx-text-fill: -dp-text;
+    -fx-cursor: hand;
+}
+
+.chip-btn:hover {
+    -fx-background-color: -dp-glass-hover;
+    -fx-border-color: -dp-border-strong;
+}
+
+.chip-label {
+    -fx-font-size: 12px;
+    -fx-text-fill: -dp-text;
+}
+
+.chip-amber {
+    -fx-background-color: -dp-amber-soft;
+    -fx-border-color: transparent;
+}
+.chip-amber .chip-label { -fx-text-fill: -dp-accent-amber; }
+
+.chip-blue {
+    -fx-background-color: -dp-blue-soft;
+    -fx-border-color: transparent;
+}
+.chip-blue .chip-label { -fx-text-fill: -dp-accent-blue; }
+
+.chip-mint {
+    -fx-background-color: -dp-mint-soft;
+    -fx-border-color: transparent;
+}
+.chip-mint .chip-label { -fx-text-fill: -dp-accent-mint; }
+
+.chip-coral {
+    -fx-background-color: -dp-coral-soft;
+    -fx-border-color: transparent;
+}
+.chip-coral .chip-label { -fx-text-fill: -dp-accent-coral; }
+
+.chip-violet {
+    -fx-background-color: -dp-violet-soft;
+    -fx-border-color: transparent;
+}
+.chip-violet .chip-label { -fx-text-fill: -dp-accent-violet; }
+
+.chip-rose {
+    -fx-background-color: -dp-rose-soft;
+    -fx-border-color: transparent;
+}
+.chip-rose .chip-label { -fx-text-fill: -dp-accent-rose; }
+
+/* Icon buttons */
+.icon-btn {
+    -fx-background-color: linear-gradient(to bottom, -dp-glass-top, -dp-glass-bottom);
+    -fx-background-radius: 999px;
+    -fx-border-color: -dp-border;
+    -fx-border-width: 1px;
+    -fx-border-radius: 999px;
+    -fx-padding: 8px;
+    -fx-min-width: 34px;
+    -fx-min-height: 34px;
+    -fx-cursor: hand;
+}
+
+.icon-btn:hover {
+    -fx-background-color: -dp-glass-hover;
+    -fx-border-color: -dp-border-strong;
+}
+
+.icon-svg {
+    -fx-fill: -dp-text;
+}
+
+.icon-svg-muted {
+    -fx-fill: -dp-text-muted;
+}
+
+/* Floating minimalist dock */
+.dock-pill {
+    -fx-background-color: -dp-dock-bg;
+    -fx-background-radius: 999px;
+    -fx-border-color: -dp-border-strong;
+    -fx-border-width: 1px;
+    -fx-border-radius: 999px;
+    -fx-padding: 8px 14px;
+    -fx-effect: dropshadow(gaussian, -dp-shadow-lg, 30, 0.0, 0, 10);
+}
+
+.dock-btn {
+    -fx-background-color: transparent;
+    -fx-background-radius: 999px;
+    -fx-border-color: transparent;
+    -fx-border-width: 1px;
+    -fx-border-radius: 999px;
+    -fx-min-width: 44px;
+    -fx-min-height: 44px;
+    -fx-pref-width: 44px;
+    -fx-pref-height: 44px;
+    -fx-cursor: hand;
+}
+
+.dock-btn:hover {
+    -fx-background-color: -dp-glass-hover;
+}
+
+.dock-btn-active .dock-icon {
+    -fx-fill: -dp-text;
+}
+
+.dock-icon {
+    -fx-fill: -dp-text-muted;
+}
+
+.dock-indicator {
+    -fx-background-color: -dp-dock-indicator;
+    -fx-background-radius: 999px;
+    -fx-border-color: -dp-border;
+    -fx-border-width: 1px;
+    -fx-border-radius: 999px;
+}
+
+.dock-active-dot {
+    -fx-background-color: -dp-accent-amber;
+    -fx-background-radius: 999px;
+}
+
+.dock-separator {
+    -fx-background-color: -dp-border;
+    -fx-pref-width: 1px;
+    -fx-max-width: 1px;
+    -fx-pref-height: 24px;
+    -fx-max-height: 24px;
+}
+
+/* Digest slide-over drawer & scrim */
+.scrim {
+    -fx-background-color: -dp-scrim;
+}
+
+.digest-drawer {
+    -fx-background-color: -dp-bg-elevated;
+    -fx-border-color: -dp-border-strong;
+    -fx-border-width: 0 0 0 1px;
+    -fx-effect: dropshadow(gaussian, -dp-shadow-lg, 36, 0.0, -8, 0);
+}
+
+/* Skeleton loader bars */
+.skeleton {
+    -fx-background-color: -dp-skeleton-base;
+    -fx-background-radius: 8px;
+}
+
+/* Toast notification */
+.toast {
+    -fx-background-color: -dp-glass-strong;
+    -fx-background-radius: 999px;
+    -fx-border-color: -dp-border-strong;
+    -fx-border-width: 1px;
+    -fx-border-radius: 999px;
+    -fx-padding: 10px 18px;
+    -fx-effect: dropshadow(gaussian, -dp-shadow-lg, 24, 0.0, 0, 8);
+}
+
+/* Tooltip */
+.tooltip {
+    -fx-background-color: -dp-bg-elevated;
+    -fx-text-fill: -dp-text;
+    -fx-border-color: -dp-border-strong;
+    -fx-border-width: 1px;
+    -fx-background-radius: 10px;
+    -fx-border-radius: 10px;
+    -fx-font-size: 12px;
+    -fx-padding: 6px 10px;
+}

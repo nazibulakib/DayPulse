@@ -1,0 +1,41 @@
+/* DayPulse Light Theme Tokens (Warm Paper) */
+.root {
+    -dp-bg: #F7F4EE;
+    -dp-bg-elevated: rgba(252, 250, 246, 0.94);
+    -dp-glass-top: rgba(255, 255, 255, 0.80);
+    -dp-glass-bottom: rgba(255, 255, 255, 0.62);
+    -dp-glass-hover: rgba(255, 255, 255, 0.92);
+    -dp-glass-strong: rgba(250, 247, 240, 0.92);
+    -dp-border: rgba(27, 34, 51, 0.10);
+    -dp-border-strong: rgba(27, 34, 51, 0.20);
+
+    -dp-text: #1B2233;
+    -dp-text-muted: #556075;
+    -dp-text-subtle: #788296;
+
+    /* Tuned for WCAG AA contrast on warm paper */
+    -dp-accent-amber: #B45309;
+    -dp-accent-blue: #0369A1;
+    -dp-accent-mint: #047857;
+    -dp-accent-coral: #B91C1C;
+    -dp-accent-violet: #6D28D9;
+    -dp-accent-rose: #BE185D;
+
+    -dp-amber-soft: rgba(180, 83, 9, 0.12);
+    -dp-blue-soft: rgba(3, 105, 161, 0.12);
+    -dp-mint-soft: rgba(4, 120, 87, 0.12);
+    -dp-coral-soft: rgba(185, 28, 28, 0.12);
+    -dp-violet-soft: rgba(109, 40, 217, 0.12);
+    -dp-rose-soft: rgba(190, 24, 93, 0.12);
+
+    -dp-dock-bg: rgba(255, 253, 249, 0.84);
+    -dp-dock-indicator: rgba(27, 34, 51, 0.10);
+    -dp-scrim: rgba(17, 24, 39, 0.32);
+    -dp-focus-ring: #0369A1;
+    -dp-skeleton-base: rgba(27, 34, 51, 0.08);
+    -dp-skeleton-highlight: rgba(27, 34, 51, 0.16);
+
+    -dp-shadow-sm: rgba(27, 34, 51, 0.08);
+    -dp-shadow-md: rgba(27, 34, 51, 0.12);
+    -dp-shadow-lg: rgba(27, 34, 51, 0.18);
+}
