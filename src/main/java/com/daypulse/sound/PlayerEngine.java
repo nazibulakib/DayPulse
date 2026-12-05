@@ -58,6 +58,7 @@ public class PlayerEngine {
     private double volume = 0.75;
     private boolean muted = false;
     private double duckFactor = 1.0;
+    private double sustainFactor = 1.0;
     private long positionMillis = 0L;
     private long durationMillis = -1L;
     private long pendingResumePositionMillis = 0L;
@@ -309,6 +310,19 @@ public class PlayerEngine {
         }), Math.max(200L, millis), TimeUnit.MILLISECONDS);
     }
 
+    /**
+     * Applies sustained volume attenuation (e.g., 0.45 during Vitality breaks) without
+     * disturbing transient chime {@link #duck(double, long)} restores.
+     */
+    public void setSustainedAttenuation(double factor) {
+        this.sustainFactor = Math.max(0.1, Math.min(1.0, factor));
+        applyEffectiveVolume();
+    }
+
+    public double getEffectiveVolume() {
+        return computeEffectiveVolume();
+    }
+
     public void retryCurrent() {
         consecutiveFailures = 0;
         radioRetryAttempted = false;
@@ -399,7 +413,7 @@ public class PlayerEngine {
     }
 
     private double computeEffectiveVolume() {
-        return Math.max(0.0, Math.min(1.0, volume * duckFactor * sleepTimer.fadeMultiplier()));
+        return Math.max(0.0, Math.min(1.0, volume * duckFactor * sustainFactor * sleepTimer.fadeMultiplier()));
     }
 
     private void applyEffectiveVolume() {

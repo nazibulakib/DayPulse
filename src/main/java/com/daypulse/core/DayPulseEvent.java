@@ -61,7 +61,7 @@ public sealed interface DayPulseEvent permits
     record StreakUpdated(Instant occurredAt, StreakState streakState, DailyRecord todayRecord)
             implements DayPulseEvent {}
 
-    record MoodSoundtrackRequested(Instant occurredAt, com.daypulse.sound.MoodProfile mood)
+    record MoodSoundtrackRequested(Instant occurredAt, com.daypulse.sound.MoodProfile mood, boolean switchWorkspace)
             implements DayPulseEvent {}
 
     record OpenSettingsRequested(Instant occurredAt)

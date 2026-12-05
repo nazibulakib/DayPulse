@@ -16,6 +16,7 @@ import com.daypulse.vitality.FocusTimer;
 import com.daypulse.vitality.SleepVerdict;
 import com.daypulse.weather.CommuteAdvice;
 import com.daypulse.weather.WeatherSnapshot;
+import com.daypulse.sound.MoodProfile;
 import com.daypulse.ui.CaffeineWaveCanvas;
 import com.daypulse.ui.Card;
 import com.daypulse.ui.Chip;
@@ -353,6 +354,7 @@ public class VitalityModule extends DayPulseModule {
         resetTimerBtn.getStyleClass().add("dp-secondary-btn");
         resetTimerBtn.setOnAction(e -> {
             focusTimer.reset();
+            context.getPlayerEngine().setSustainedAttenuation(1.0);
             updateFocusUi();
         });
 
@@ -362,6 +364,7 @@ public class VitalityModule extends DayPulseModule {
         skipBreakBtn.setManaged(false);
         skipBreakBtn.setOnAction(e -> {
             focusTimer.reset();
+            context.getPlayerEngine().setSustainedAttenuation(1.0);
             updateFocusUi();
         });
 
@@ -382,6 +385,12 @@ public class VitalityModule extends DayPulseModule {
         playFocusMusicCheck.getStyleClass().addAll("dp-check", "type-12");
         lowerBreakMusicCheck = new CheckBox("Lower music during breaks");
         lowerBreakMusicCheck.getStyleClass().addAll("dp-check", "type-12");
+        lowerBreakMusicCheck.setSelected(true);
+        lowerBreakMusicCheck.selectedProperty().addListener((o, ov, selected) -> {
+            if (focusTimer.getPhase().isBreak()) {
+                context.getPlayerEngine().setSustainedAttenuation(selected ? 0.45 : 1.0);
+            }
+        });
 
         card.getChildren().addAll(
                 header,
@@ -548,6 +557,13 @@ public class VitalityModule extends DayPulseModule {
         if (focusTimer.getPhase() == FocusPhase.IDLE) {
             int mins = sprint50Btn.isSelected() ? 50 : 25;
             focusTimer.startSprint(mins);
+            context.getPlayerEngine().setSustainedAttenuation(1.0);
+            if (playFocusMusicCheck.isSelected()) {
+                context.getEventBus().publish(new DayPulseEvent.MoodSoundtrackRequested(
+                        context.getClock().instant(),
+                        new MoodProfile("focus", "Focus Flow", "Matched calm music for your focus sprint"),
+                        false));
+            }
             breakReminderLabel.setVisible(false);
             breakReminderLabel.setManaged(false);
             startTickerIfNeeded();
@@ -577,8 +593,10 @@ public class VitalityModule extends DayPulseModule {
         if (completed.isPresent()) {
             FocusTimer.CompletedEvent ev = completed.get();
             playCompletionChime();
+            context.getPlayerEngine().duck(0.35, 2200);
             if (ev.completedPhase() == FocusPhase.FOCUS) {
                 focusMinutesToday += ev.durationMinutes();
+                context.getPlayerEngine().setSustainedAttenuation(lowerBreakMusicCheck.isSelected() ? 0.45 : 1.0);
                 context.getEventBus().publish(new DayPulseEvent.FocusSessionCompleted(
                         context.getClock().instant(),
                         ev.durationMinutes(),
@@ -587,6 +605,7 @@ public class VitalityModule extends DayPulseModule {
                 breakReminderLabel.setVisible(true);
                 breakReminderLabel.setManaged(true);
             } else {
+                context.getPlayerEngine().setSustainedAttenuation(1.0);
                 breakReminderLabel.setText("Break finished — ready for your next sprint.");
                 breakReminderLabel.setVisible(true);
                 breakReminderLabel.setManaged(true);

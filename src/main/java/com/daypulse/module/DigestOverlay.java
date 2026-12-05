@@ -1,16 +1,24 @@
 package com.daypulse.module;
 
+import com.daypulse.app.AppContext;
+import com.daypulse.app.ModuleRegistry;
+import com.daypulse.core.DayPulseModule;
+import com.daypulse.core.DigestSection;
 import com.daypulse.core.MotionSettings;
 import com.daypulse.core.ThemeMode;
+import com.daypulse.data.AtomicFiles;
 import com.daypulse.ui.Icons;
 import com.daypulse.ui.MotionTokens;
-import com.daypulse.web.HtmlEscape;
+import com.daypulse.util.TimeUtil;
+import com.daypulse.util.VaultException;
+import com.daypulse.web.DigestBuilder;
 import com.daypulse.web.WebViewFactory;
 import javafx.animation.FadeTransition;
 import javafx.animation.ParallelTransition;
 import javafx.animation.TranslateTransition;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.print.PrinterJob;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
@@ -19,39 +27,50 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.web.WebView;
+import javafx.stage.FileChooser;
 import javafx.util.Duration;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
+import java.io.File;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * Right-side slide-over drawer hosting the Daily Life Digest inside a sandboxed {@link WebView}.
- * The WebView is created lazily when first opened to respect the active WebView budget.
+ * Right-side slide-over drawer hosting the Daily Life Digest inside a sandboxed {@link WebView}
+ * (JavaScript disabled, external links delegated cleanly to OS browser) with zero-network HTML
+ * export and native print support.
  */
 public class DigestOverlay extends StackPane {
 
-    private static final double DRAWER_WIDTH = 460.0;
-    private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy");
+    private static final double DRAWER_WIDTH = 490.0;
 
     private final Region scrim = new Region();
     private final VBox drawer = new VBox();
     private final StackPane webContainer = new StackPane();
+
+    private final AppContext context;
+    private final ModuleRegistry registry;
     private final MotionSettings motionSettings;
     private final Consumer<String> externalOpener;
+    private final Consumer<String> toastNotifier;
 
     private WebView webView;
     private ThemeMode themeMode = ThemeMode.DARK;
     private String cityName = "Dhaka";
+    private String latestRenderedHtml = "";
     private boolean open = false;
     private Runnable onCloseCallback;
 
-    public DigestOverlay(MotionSettings motionSettings, Consumer<String> externalOpener) {
-        this.motionSettings = motionSettings;
+    public DigestOverlay(
+            AppContext context,
+            ModuleRegistry registry,
+            Consumer<String> externalOpener,
+            Consumer<String> toastNotifier) {
+        this.context = context;
+        this.registry = registry;
+        this.motionSettings = context.getMotionSettings();
         this.externalOpener = externalOpener;
+        this.toastNotifier = toastNotifier;
 
         setVisible(false);
         setManaged(false);
@@ -64,7 +83,7 @@ public class DigestOverlay extends StackPane {
         drawer.getStyleClass().add("digest-drawer");
         drawer.setPrefWidth(DRAWER_WIDTH);
         drawer.setMaxWidth(DRAWER_WIDTH);
-        drawer.setMinWidth(360);
+        drawer.setMinWidth(380);
         drawer.setTranslateX(DRAWER_WIDTH);
 
         HBox header = buildHeader();
@@ -76,15 +95,23 @@ public class DigestOverlay extends StackPane {
     }
 
     private HBox buildHeader() {
-        HBox header = new HBox(12);
+        HBox header = new HBox(8);
         header.setAlignment(Pos.CENTER_LEFT);
-        header.setPadding(new Insets(18, 20, 14, 22));
+        header.setPadding(new Insets(16, 18, 12, 20));
 
         Label title = new Label("Daily Digest");
         title.getStyleClass().addAll("font-serif", "type-20");
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        Button exportBtn = new Button("Export .html");
+        exportBtn.getStyleClass().addAll("chip-btn", "type-12");
+        exportBtn.setOnAction(e -> exportHtmlToFile());
+
+        Button printBtn = new Button("Print");
+        printBtn.getStyleClass().addAll("chip-btn", "type-12");
+        printBtn.setOnAction(e -> printDigest());
 
         Button closeBtn = new Button();
         closeBtn.setGraphic(Icons.closeIcon());
@@ -93,7 +120,7 @@ public class DigestOverlay extends StackPane {
         closeBtn.setOnAction(e -> close());
         MotionTokens.installPressScale(closeBtn, motionSettings::isReduceMotion);
 
-        header.getChildren().addAll(title, spacer, closeBtn);
+        header.getChildren().addAll(title, spacer, exportBtn, printBtn, closeBtn);
         return header;
     }
 
@@ -107,15 +134,15 @@ public class DigestOverlay extends StackPane {
 
     public void setThemeMode(ThemeMode themeMode) {
         this.themeMode = themeMode;
-        if (webView != null) {
-            renderPlaceholderContent();
+        if (webView != null && open) {
+            renderDigestContent();
         }
     }
 
     public void setCityName(String cityName) {
         this.cityName = cityName;
-        if (webView != null) {
-            renderPlaceholderContent();
+        if (webView != null && open) {
+            renderDigestContent();
         }
     }
 
@@ -133,7 +160,7 @@ public class DigestOverlay extends StackPane {
         }
         open = true;
         ensureWebView();
-        renderPlaceholderContent();
+        renderDigestContent();
 
         setVisible(true);
         setManaged(true);
@@ -204,25 +231,63 @@ public class DigestOverlay extends StackPane {
         }
     }
 
-    private void renderPlaceholderContent() {
-        String css = readResource("/web/digest.css") + "\n" + readResource("/web/print.css");
-        String template = readResource("/web/digest-placeholder.html");
-        String rendered = template
-                .replace("{{INLINE_CSS}}", css)
-                .replace("{{THEME_CLASS}}", themeMode.getWebClass())
-                .replace("{{DATE_LINE}}", HtmlEscape.escape(LocalDate.now().format(DATE_FORMAT)))
-                .replace("{{CITY}}", HtmlEscape.escape(cityName));
-        webView.getEngine().loadContent(rendered);
+    private String buildCurrentHtml() {
+        List<DigestSection> sections = registry.getModules().stream()
+                .map(DayPulseModule::toDigestSection)
+                .toList();
+        return DigestBuilder.buildHtml(
+                themeMode,
+                cityName,
+                TimeUtil.todayInZone(context.getClock(), context.getSettings().city().zoneId()),
+                context.getStreakTracker().getStreakState(),
+                context.getStreakTracker().getTodayRecord(),
+                sections,
+                context.getLatestWeatherSnapshot(),
+                context.getSettings().temperatureUnit());
     }
 
-    private static String readResource(String path) {
-        try (InputStream stream = DigestOverlay.class.getResourceAsStream(path)) {
-            if (stream == null) {
-                return "";
-            }
-            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException ex) {
-            return "";
+    private void renderDigestContent() {
+        this.latestRenderedHtml = buildCurrentHtml();
+        webView.getEngine().loadContent(latestRenderedHtml);
+    }
+
+    private void exportHtmlToFile() {
+        if (getScene() == null || getScene().getWindow() == null) {
+            return;
         }
+        String html = buildCurrentHtml();
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Export DayPulse Daily Digest");
+        chooser.setInitialFileName("daypulse-digest-" + LocalDate.now(context.getClock()) + ".html");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Standalone HTML", "*.html"));
+        File file = chooser.showSaveDialog(getScene().getWindow());
+        if (file == null) {
+            return;
+        }
+        try {
+            AtomicFiles.writeAtomic(file.toPath(), html);
+            toastNotifier.accept("Exported Digest HTML to " + file.getName());
+        } catch (VaultException ex) {
+            toastNotifier.accept("Digest export failed: " + ex.getMessage());
+        }
+    }
+
+    private void printDigest() {
+        ensureWebView();
+        renderDigestContent();
+        PrinterJob job = PrinterJob.createPrinterJob();
+        if (job == null) {
+            toastNotifier.accept("No system printer available.");
+            return;
+        }
+        if (getScene() != null && getScene().getWindow() != null) {
+            boolean proceed = job.showPrintDialog(getScene().getWindow());
+            if (!proceed) {
+                return;
+            }
+        }
+        webView.getEngine().print(job);
+        job.endJob();
+        toastNotifier.accept("Sent Daily Digest to printer");
     }
 }

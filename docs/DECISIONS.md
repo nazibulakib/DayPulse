@@ -115,6 +115,17 @@
 29. **Calibrated ORP RSVP Reader (`RsvpController`)**
     - Computes optimal fixation letters (`computeOrpIndex`) and punctuation/long-word timing multipliers (`1.4x` clause, `1.9x` sentence end, `1.25x` >= 9 letters), driven strictly by elapsed nanoseconds in `AnimationTimer` (`200–600 WPM`, step `25`) without sleeping threads.
 
+## Phase 8 — Daily Digest, Cross-Module Polish & Packaging
+
+30. **Zero-Network Digest Generation & Defense-in-Depth XSS Sanitization (`DigestBuilder`, `DigestOverlay`)**
+    - `DigestBuilder` compiles a standalone HTML5 document containing inlined `digest.css`, `print.css`, metrics, inline `<svg>` sparkline, sorted workspace cards, and attribution links (`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; script-src 'none';">`).
+    - Every dynamic field passes through `HtmlEscape.escape(...)` in module contributors AND Jsoup `Safelist` cleaning in `DigestBuilder.sanitizeSectionHtml(...)`, ensuring scraped content cannot inject scripts, event handlers, or network fetches in either the sandboxed `WebView` or exported `.html` files.
+
+31. **Non-Intrusive Focus Audio & Break Attenuation (`MoodSoundtrackRequested.switchWorkspace`, `PlayerEngine.setSustainedAttenuation`)**
+    - `DayPulseEvent.MoodSoundtrackRequested` carries `boolean switchWorkspace`: Morning Pulse's mood chip (`true`) navigates to SoundPulse, while Vitality's Deep Focus sprint toggle (`false`) starts background focus tracks without pulling the user away from their timer.
+    - `PlayerEngine` separates `sustainFactor` (for break lowering) from transient alert `duckFactor` (2.2 s chime ducking), publishing `ListeningLogged` heartbeats to `StreakTracker`.
+
+
 
 
 

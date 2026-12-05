@@ -351,7 +351,7 @@ public class MorningPulseModule extends DayPulseModule {
         moodChip.getStyleClass().addAll("chip-btn", "chip-rose", "type-12");
         moodChip.setStyle("-fx-background-color: -dp-rose-soft; -fx-border-color: transparent; -fx-text-fill: -dp-accent-rose;");
         moodChip.setOnAction(e -> context.getEventBus().publish(
-                new DayPulseEvent.MoodSoundtrackRequested(context.getClock().instant(), currentMood)));
+                new DayPulseEvent.MoodSoundtrackRequested(context.getClock().instant(), currentMood, true)));
         MotionTokens.installPressScale(moodChip, () -> context.getMotionSettings().isReduceMotion());
 
         hero.getChildren().addAll(topChips, tempLabel, conditionLabel, metricsRow, moodChip);

@@ -244,11 +244,17 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
     @Override
     public DigestSection toDigestSection() {
         Optional<Track> cur = engine.getCurrentTrack();
+        long secs = context.getStreakTracker().getTodayRecord().listeningSeconds();
+        long mins = secs / 60L;
+        int favCount = context.getPlaylistStore().getFavorites().size();
         String trackLine = cur.map(t -> t.getTitle() + " — " + t.getArtist() + " (" + t.getSourceLabel() + ")")
                 .orElse("No track loaded yet");
         String html = "<p>Current/Last track: <strong>" + HtmlEscape.escape(trackLine) + "</strong></p>"
-                + "<p>Queue items: " + engine.getQueue().getItems().size() + "</p>";
-        return new DigestSection("soundpulse", "SoundPulse", "#F472B6", html, trackLine, 5);
+                + "<p>Listening today: <strong>" + mins + " min</strong> (10 min daily streak goal) &middot; "
+                + "Queue: " + engine.getQueue().getItems().size()
+                + " &middot; Favorites: " + favCount + "</p>";
+        String plain = trackLine + " · " + mins + "m listened today";
+        return new DigestSection("soundpulse", "SoundPulse", "#F472B6", html, plain, 5);
     }
 
     @Override

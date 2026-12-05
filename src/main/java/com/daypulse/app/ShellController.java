@@ -107,7 +107,11 @@ public class ShellController {
                 context.getMotionSettings()::isReduceMotion,
                 () -> registry.findById("soundpulse").ifPresent(this::selectModule));
 
-        this.digestOverlay = new DigestOverlay(context.getMotionSettings(), this.externalUrlOpener);
+        this.digestOverlay = new DigestOverlay(
+                context,
+                registry,
+                this.externalUrlOpener,
+                msg -> toast.show(msg, isReduceMotion()));
         this.digestOverlay.setOnCloseCallback(() -> dock.setDigestOpen(false));
 
         this.settingsOverlay = new SettingsOverlay(context, msg -> toast.show(msg, isReduceMotion()));
@@ -399,8 +403,11 @@ public class ShellController {
                 event -> Platform.runLater(this::refreshSkyAndTheme));
         context.getEventBus().subscribe(DayPulseEvent.StreakUpdated.class,
                 event -> Platform.runLater(() -> syncStreakChip(event.streakState())));
-        context.getEventBus().subscribe(DayPulseEvent.MoodSoundtrackRequested.class,
-                event -> Platform.runLater(() -> registry.findById("soundpulse").ifPresent(this::selectModule)));
+        context.getEventBus().subscribe(DayPulseEvent.MoodSoundtrackRequested.class, event -> {
+            if (event.switchWorkspace()) {
+                Platform.runLater(() -> registry.findById("soundpulse").ifPresent(this::selectModule));
+            }
+        });
         context.getEventBus().subscribe(DayPulseEvent.OpenSettingsRequested.class,
                 event -> Platform.runLater(settingsOverlay::open));
         context.getEventBus().subscribe(DayPulseEvent.OpenExternalUrlRequested.class,
