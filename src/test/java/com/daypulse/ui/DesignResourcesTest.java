@@ -33,6 +33,8 @@ class DesignResourcesTest {
             "/data/mood-tags.json",
             "/data/substitutions.json",
             "/data/nutrition-ref.json",
+            "/data/feeds.json",
+            "/data/emotion-lexicon.json",
             "/audio/chime.wav"
     );
 

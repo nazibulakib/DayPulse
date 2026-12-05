@@ -1,23 +1,120 @@
 package com.daypulse.module;
 
 import com.daypulse.app.AppContext;
+import com.daypulse.core.DayPulseEvent;
 import com.daypulse.core.DayPulseModule;
-import com.daypulse.core.MotionSettings;
-import com.daypulse.ui.EmptyWorkspaceCard;
+import com.daypulse.core.DigestSection;
+import com.daypulse.core.ThemeMode;
+import com.daypulse.read.AnalysisAxis;
+import com.daypulse.read.Article;
+import com.daypulse.read.FeedSourceConfig;
+import com.daypulse.read.HeadlineItem;
+import com.daypulse.read.LanguageAnalyzer;
+import com.daypulse.read.RsvpController;
+import com.daypulse.read.WikipediaService;
+import com.daypulse.ui.Card;
+import com.daypulse.ui.Chip;
 import com.daypulse.ui.Icons;
+import com.daypulse.ui.MotionTokens;
+import com.daypulse.ui.RadarChartCanvas;
+import com.daypulse.util.TimeUtil;
+import com.daypulse.web.HtmlEscape;
+import javafx.animation.AnimationTimer;
+import javafx.application.Platform;
+import javafx.collections.FXCollections;
+import javafx.concurrent.Task;
+import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
+import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
+import javafx.scene.control.ListView;
+import javafx.scene.control.ProgressBar;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.control.Slider;
+import javafx.scene.control.Tab;
+import javafx.scene.control.TabPane;
+import javafx.scene.control.TextField;
+import javafx.scene.image.ImageView;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
+import javafx.scene.shape.Rectangle;
+import javafx.scene.text.Font;
+import javafx.scene.text.FontWeight;
+import javafx.scene.text.Text;
+import javafx.scene.text.TextFlow;
+import javafx.util.StringConverter;
 
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * VeriRead workspace: clean RSS feeds, article extraction, writing-style signals, and RSVP reader.
+ * VeriRead workspace: curated RSS headlines, clean article extraction without WebView HTML injection,
+ * 5-axis writing-style "Language signals" radar with clickable phrase highlighting,
+ * Wikipedia REST context cards, and an AnimationTimer-driven 200–600 WPM RSVP reader.
  */
 public class VeriReadModule extends DayPulseModule {
 
-    private final MotionSettings motionSettings;
-    private EmptyWorkspaceCard card;
+    private record ReadLogEntry(String title, String url, int wordCount, Instant readAt) {
+    }
+
+    private final AppContext context;
+    private final RadarChartCanvas radarCanvas = new RadarChartCanvas();
+    private final RsvpController rsvpController = new RsvpController();
+    private final List<ReadLogEntry> readLog = new ArrayList<>();
+
+    private AnimationTimer rsvpTimer;
+    private long lastRsvpNanos = 0L;
+
+    private ComboBox<FeedSourceConfig> feedSelector;
+    private TextField urlField;
+    private Label feedStatusLabel;
+    private ListView<HeadlineItem> headlinesListView;
+
+    private Label articleTitleLabel;
+    private Label articleMetaLabel;
+    private Label highlightBannerLabel;
+    private Button clearHighlightBtn;
+    private Button openExternalArticleBtn;
+    private TextFlow articleTextFlow;
+
+    private Label radarDisclaimerLabel;
+    private VBox axisRowsBox;
+    private Label axisDetailLabel;
+
+    private VBox wikiCardsBox;
+    private Label wikiStatusLabel;
+
+    private Label rsvpPrefixLabel;
+    private Label rsvpOrpLabel;
+    private Label rsvpSuffixLabel;
+    private Button rsvpPlayPauseBtn;
+    private Slider rsvpWpmSlider;
+    private Label rsvpWpmLabel;
+    private Slider rsvpScrubSlider;
+    private Label rsvpProgressLabel;
+    private boolean rsvpScrubbing = false;
+
+    private TabPane inspectorTabs;
+    private Tab readerTab;
+
+    private Article currentArticle;
+    private LanguageAnalyzer.LanguageReport currentReport;
+    private AnalysisAxis.AxisResult highlightedAxis;
+    private Task<?> activeFeedTask;
+    private Task<?> activeArticleTask;
+    private Task<?> activeWikiTask;
 
     public VeriReadModule(AppContext context) {
         super(
@@ -25,7 +122,7 @@ public class VeriReadModule extends DayPulseModule {
                 "VeriRead",
                 "Distraction-free articles, language signals, and RSVP reader",
                 "chip-blue");
-        this.motionSettings = context.getMotionSettings();
+        this.context = context;
     }
 
     @Override
@@ -35,33 +132,780 @@ public class VeriReadModule extends DayPulseModule {
 
     @Override
     protected Node buildView() {
-        card = new EmptyWorkspaceCard(
-                "VeriRead",
-                getAccentClass(),
-                "Focused reading with writing-style X-Ray",
-                "Reads curated RSS feeds or pasted article URLs, extracts clean text, analyzes five writing-style signal axes, and offers a calibrated RSVP speed reader.",
-                "Phase 7",
-                List.of(
-                        "Configurable RSS feeds + Jsoup / JSON-LD clean article extraction",
-                        "5-axis writing-style signal radar (non-judgmental style signals only)",
-                        "Wikipedia context cards and AnimationTimer-driven 200-600 WPM RSVP reader"
-                ));
-        StackPane wrapper = new StackPane(card);
-        wrapper.setAlignment(Pos.CENTER);
-        return wrapper;
+        VBox root = new VBox(14);
+        root.setMaxWidth(1120);
+        root.setPadding(new Insets(4, 0, 14, 0));
+
+        HBox toolbar = buildToolbar();
+        HBox split = new HBox(16, buildHeadlinesColumn(), buildReaderTabsCard());
+        split.setAlignment(Pos.TOP_CENTER);
+        VBox.setVgrow(split, Priority.ALWAYS);
+
+        root.getChildren().addAll(toolbar, split);
+
+        setupRsvpLoop();
+        populateFeedSelector();
+        loadBuiltInSampleArticle();
+        return root;
     }
 
     @Override
     public void onShow() {
-        if (card != null) {
-            card.startSkeletons(motionSettings.isReduceMotion());
+        if (headlinesListView != null && headlinesListView.getItems().isEmpty()) {
+            loadSelectedFeedsAsync();
         }
     }
 
     @Override
     public void onHide() {
-        if (card != null) {
-            card.stopSkeletons();
+        rsvpController.pause();
+        if (rsvpTimer != null) {
+            rsvpTimer.stop();
         }
+        radarCanvas.stopAnimation();
+        syncRsvpUi();
+        cancelTasks();
+    }
+
+    @Override
+    public DigestSection toDigestSection() {
+        if (readLog.isEmpty()) {
+            return new DigestSection(
+                    "veriread",
+                    "VeriRead",
+                    "#60A5FA",
+                    "<p>No remote articles opened yet today — browse headlines or paste any link.</p>",
+                    "No articles opened yet today",
+                    2);
+        }
+        ReadLogEntry latest = readLog.get(0);
+        String age = TimeUtil.formatRelativeAge(latest.readAt(), context.getClock().instant());
+        String plain = "Articles read: " + readLog.size() + " · Latest: " + latest.title()
+                + " (" + latest.wordCount() + " words, " + age + ")";
+        StringBuilder html = new StringBuilder();
+        html.append("<p>Articles read this session: <strong>").append(readLog.size()).append("</strong></p><ul>");
+        int limit = Math.min(3, readLog.size());
+        for (int i = 0; i < limit; i++) {
+            ReadLogEntry e = readLog.get(i);
+            html.append("<li><strong>").append(HtmlEscape.escape(e.title())).append("</strong> (")
+                    .append(e.wordCount()).append(" words · ")
+                    .append(HtmlEscape.escape(TimeUtil.formatRelativeAge(e.readAt(), context.getClock().instant())))
+                    .append(")</li>");
+        }
+        html.append("</ul>");
+        return new DigestSection("veriread", "VeriRead", "#60A5FA", html.toString(), plain, 2);
+    }
+
+    private HBox buildToolbar() {
+        feedSelector = new ComboBox<>();
+        feedSelector.getStyleClass().add("dp-combo");
+        feedSelector.setPrefWidth(210);
+        feedSelector.setConverter(new StringConverter<>() {
+            @Override
+            public String toString(FeedSourceConfig item) {
+                if (item == null) {
+                    return "";
+                }
+                return item.region().isBlank() ? item.name() : item.name() + " · " + item.region();
+            }
+
+            @Override
+            public FeedSourceConfig fromString(String s) {
+                return null;
+            }
+        });
+        feedSelector.setOnAction(e -> loadSelectedFeedsAsync());
+
+        urlField = new TextField();
+        urlField.setPromptText("Paste any news/blog article URL (opens cleanly without ads or scripts)...");
+        urlField.getStyleClass().add("dp-field");
+        urlField.setOnAction(e -> loadArticleFromUrlAsync(urlField.getText()));
+
+        Button loadUrlBtn = new Button("Extract Article");
+        loadUrlBtn.getStyleClass().addAll("dp-primary-btn", "type-12");
+        loadUrlBtn.setOnAction(e -> loadArticleFromUrlAsync(urlField.getText()));
+        MotionTokens.installPressScale(loadUrlBtn, () -> context.getMotionSettings().isReduceMotion());
+
+        Button refreshFeedsBtn = new Button("Refresh Feeds");
+        refreshFeedsBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
+        refreshFeedsBtn.setOnAction(e -> loadSelectedFeedsAsync());
+
+        HBox bar = new HBox(8, feedSelector, urlField, loadUrlBtn, refreshFeedsBtn);
+        HBox.setHgrow(urlField, Priority.ALWAYS);
+        bar.setAlignment(Pos.CENTER_LEFT);
+        return bar;
+    }
+
+    private Card buildHeadlinesColumn() {
+        Card card = new Card(10);
+        card.setPrefWidth(365);
+        card.setMinWidth(330);
+
+        HBox head = new HBox(8);
+        head.setAlignment(Pos.CENTER_LEFT);
+        Label title = new Label("Headlines");
+        title.getStyleClass().add("type-16");
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        Button sampleBtn = new Button("Offline Sample");
+        sampleBtn.getStyleClass().addAll("chip-btn", "type-12");
+        sampleBtn.setOnAction(e -> loadBuiltInSampleArticle());
+        head.getChildren().addAll(title, spacer, sampleBtn);
+
+        feedStatusLabel = new Label("Curated RSS feeds (pure XML, never HTML scripts)");
+        feedStatusLabel.getStyleClass().addAll("type-12", "text-muted");
+        feedStatusLabel.setWrapText(true);
+
+        headlinesListView = new ListView<>();
+        headlinesListView.setPrefHeight(480);
+        VBox.setVgrow(headlinesListView, Priority.ALWAYS);
+        headlinesListView.setCellFactory(lv -> new ListCell<>() {
+            @Override
+            protected void updateItem(HeadlineItem item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setGraphic(null);
+                    setText(null);
+                } else {
+                    Label titleLbl = new Label(item.title());
+                    titleLbl.setWrapText(true);
+                    titleLbl.getStyleClass().add("type-14");
+                    String age = TimeUtil.formatRelativeAge(item.publishedAt(), context.getClock().instant());
+                    Chip sourceBadge = new Chip(item.sourceName() + " · " + age, "chip-blue", null);
+                    VBox cellBox = new VBox(5, titleLbl, sourceBadge);
+                    cellBox.setPadding(new Insets(4, 2, 4, 2));
+                    cellBox.setPrefWidth(305);
+                    setGraphic(cellBox);
+                }
+            }
+        });
+        headlinesListView.setOnMouseClicked(e -> {
+            HeadlineItem selected = headlinesListView.getSelectionModel().getSelectedItem();
+            if (selected != null && e.getClickCount() >= 1) {
+                urlField.setText(selected.link());
+                loadArticleFromUrlAsync(selected.link());
+            }
+        });
+
+        card.getChildren().addAll(head, feedStatusLabel, headlinesListView);
+        return card;
+    }
+
+    private Card buildReaderTabsCard() {
+        Card card = new Card(10);
+        HBox.setHgrow(card, Priority.ALWAYS);
+        card.setMaxWidth(Double.MAX_VALUE);
+
+        inspectorTabs = new TabPane();
+        inspectorTabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
+        VBox.setVgrow(inspectorTabs, Priority.ALWAYS);
+
+        readerTab = buildReaderTab();
+        Tab signalsTab = buildLanguageSignalsTab();
+        Tab contextTab = buildWikipediaTab();
+        Tab rsvpTab = buildRsvpTab();
+
+        inspectorTabs.getTabs().addAll(readerTab, signalsTab, contextTab, rsvpTab);
+        card.getChildren().add(inspectorTabs);
+        return card;
+    }
+
+    private Tab buildReaderTab() {
+        articleTitleLabel = new Label("Select a headline or sample article");
+        articleTitleLabel.getStyleClass().addAll("font-serif", "type-20");
+        articleTitleLabel.setWrapText(true);
+
+        articleMetaLabel = new Label("");
+        articleMetaLabel.getStyleClass().addAll("type-12", "text-muted");
+        articleMetaLabel.setWrapText(true);
+
+        openExternalArticleBtn = new Button("Open Source in Browser");
+        openExternalArticleBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
+        openExternalArticleBtn.setOnAction(e -> {
+            if (currentArticle != null) {
+                context.getEventBus().publish(new DayPulseEvent.OpenExternalUrlRequested(
+                        context.getClock().instant(), currentArticle.url()));
+            }
+        });
+
+        HBox metaBar = new HBox(10, articleMetaLabel, openExternalArticleBtn);
+        HBox.setHgrow(articleMetaLabel, Priority.ALWAYS);
+        metaBar.setAlignment(Pos.CENTER_LEFT);
+
+        highlightBannerLabel = new Label("");
+        highlightBannerLabel.getStyleClass().add("type-12");
+        clearHighlightBtn = new Button("Clear Highlight");
+        clearHighlightBtn.getStyleClass().addAll("chip-btn", "type-12");
+        clearHighlightBtn.setOnAction(e -> applyAxisHighlight(null));
+        HBox highlightBar = new HBox(8, highlightBannerLabel, clearHighlightBtn);
+        highlightBar.setAlignment(Pos.CENTER_LEFT);
+        highlightBar.setVisible(false);
+        highlightBar.setManaged(false);
+        highlightBannerLabel.setUserData(highlightBar);
+
+        articleTextFlow = new TextFlow();
+        articleTextFlow.setLineSpacing(5.0);
+        articleTextFlow.setPadding(new Insets(6, 10, 12, 4));
+
+        ScrollPane scroller = new ScrollPane(articleTextFlow);
+        scroller.setFitToWidth(true);
+        VBox.setVgrow(scroller, Priority.ALWAYS);
+
+        VBox content = new VBox(10, articleTitleLabel, metaBar, highlightBar, scroller);
+        content.setPadding(new Insets(10, 0, 0, 0));
+        return new Tab("Article Reader", content);
+    }
+
+    private Tab buildLanguageSignalsTab() {
+        Label heading = new Label(LanguageAnalyzer.PANEL_TITLE);
+        heading.getStyleClass().addAll("font-serif", "type-20");
+
+        radarDisclaimerLabel = new Label(LanguageAnalyzer.DISCLAIMER);
+        radarDisclaimerLabel.getStyleClass().addAll("type-12", "text-muted");
+        radarDisclaimerLabel.setWrapText(true);
+
+        radarCanvas.setOnAxisSelected(axis -> selectSignalAxis(axis, false));
+
+        axisRowsBox = new VBox(8);
+        HBox.setHgrow(axisRowsBox, Priority.ALWAYS);
+
+        HBox topRow = new HBox(14, radarCanvas, axisRowsBox);
+        topRow.setAlignment(Pos.CENTER_LEFT);
+
+        axisDetailLabel = new Label("Click any axis row or radar label to highlight matching writing-style phrases in the article.");
+        axisDetailLabel.getStyleClass().add("glass-card-subtle");
+        axisDetailLabel.setMaxWidth(Double.MAX_VALUE);
+        axisDetailLabel.setWrapText(true);
+
+        VBox content = new VBox(10, heading, radarDisclaimerLabel, topRow, axisDetailLabel);
+        content.setPadding(new Insets(10, 0, 0, 0));
+        return new Tab(LanguageAnalyzer.PANEL_TITLE, content);
+    }
+
+    private Tab buildWikipediaTab() {
+        wikiStatusLabel = new Label("Key entities extracted automatically for neutral background context.");
+        wikiStatusLabel.getStyleClass().addAll("type-12", "text-muted");
+        wikiStatusLabel.setWrapText(true);
+
+        wikiCardsBox = new VBox(10);
+        ScrollPane scroller = new ScrollPane(wikiCardsBox);
+        scroller.setFitToWidth(true);
+        VBox.setVgrow(scroller, Priority.ALWAYS);
+
+        Label attribution = new Label("Context summaries via Wikimedia REST API v1 (CC BY-SA 4.0 / GFDL). Links open in system browser.");
+        attribution.getStyleClass().addAll("type-12", "text-muted");
+        attribution.setWrapText(true);
+
+        VBox content = new VBox(10, wikiStatusLabel, scroller, attribution);
+        content.setPadding(new Insets(10, 0, 0, 0));
+        return new Tab("Context Cards", content);
+    }
+
+    private Tab buildRsvpTab() {
+        Label intro = new Label("Optimal Recognition Point (ORP) RSVP Speed Reader — calibrated by AnimationTimer elapsed nanos.");
+        intro.getStyleClass().addAll("type-12", "text-muted");
+        intro.setWrapText(true);
+
+        // Split ORP display so focus character stays horizontally anchored in the center
+        rsvpPrefixLabel = new Label("");
+        rsvpPrefixLabel.setMinWidth(180);
+        rsvpPrefixLabel.setPrefWidth(180);
+        rsvpPrefixLabel.setAlignment(Pos.CENTER_RIGHT);
+        rsvpPrefixLabel.setFont(Font.font("Inter", FontWeight.SEMI_BOLD, 34));
+
+        rsvpOrpLabel = new Label("▶");
+        rsvpOrpLabel.setFont(Font.font("Inter", FontWeight.BOLD, 36));
+        rsvpOrpLabel.setStyle("-fx-text-fill: #F43F5E;");
+
+        rsvpSuffixLabel = new Label(" ready");
+        rsvpSuffixLabel.setMinWidth(180);
+        rsvpSuffixLabel.setPrefWidth(180);
+        rsvpSuffixLabel.setAlignment(Pos.CENTER_LEFT);
+        rsvpSuffixLabel.setFont(Font.font("Inter", FontWeight.SEMI_BOLD, 34));
+
+        HBox wordRow = new HBox(0, rsvpPrefixLabel, rsvpOrpLabel, rsvpSuffixLabel);
+        wordRow.setAlignment(Pos.CENTER);
+
+        Label centerTick = new Label("|");
+        centerTick.setStyle("-fx-text-fill: rgba(244, 63, 94, 0.55); -fx-font-size: 13px;");
+        Label bottomTick = new Label("|");
+        bottomTick.setStyle("-fx-text-fill: rgba(244, 63, 94, 0.55); -fx-font-size: 13px;");
+
+        VBox stage = new VBox(4, centerTick, wordRow, bottomTick);
+        stage.getStyleClass().add("glass-card-subtle");
+        stage.setAlignment(Pos.CENTER);
+        stage.setMinHeight(175);
+
+        rsvpPlayPauseBtn = new Button("Play");
+        rsvpPlayPauseBtn.getStyleClass().addAll("dp-primary-btn", "type-14");
+        rsvpPlayPauseBtn.setOnAction(e -> toggleRsvpPlayback());
+
+        Button rewindBtn = new Button("Rewind -10 words");
+        rewindBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
+        rewindBtn.setOnAction(e -> {
+            rsvpController.rewindTenWords();
+            syncRsvpUi();
+        });
+
+        rsvpWpmSlider = new Slider(RsvpController.MIN_WPM, RsvpController.MAX_WPM, 300);
+        rsvpWpmSlider.setBlockIncrement(RsvpController.STEP_WPM);
+        rsvpWpmSlider.setMajorTickUnit(50);
+        rsvpWpmSlider.setMinorTickCount(1);
+        rsvpWpmSlider.setSnapToTicks(true);
+        rsvpWpmSlider.setPrefWidth(190);
+        rsvpWpmSlider.valueProperty().addListener((o, ov, nv) -> {
+            int snapped = Math.round(nv.floatValue() / 25.0f) * 25;
+            rsvpController.setWpm(snapped);
+            rsvpWpmLabel.setText(rsvpController.getWpm() + " WPM");
+            syncRsvpUi();
+        });
+
+        rsvpWpmLabel = new Label("300 WPM");
+        rsvpWpmLabel.getStyleClass().add("type-14");
+        rsvpWpmLabel.setMinWidth(78);
+
+        HBox transport = new HBox(10, rsvpPlayPauseBtn, rewindBtn, new Label("Speed:"), rsvpWpmSlider, rsvpWpmLabel);
+        transport.setAlignment(Pos.CENTER_LEFT);
+
+        rsvpScrubSlider = new Slider(0, 100, 0);
+        rsvpScrubSlider.setOnMousePressed(e -> rsvpScrubbing = true);
+        rsvpScrubSlider.setOnMouseReleased(e -> {
+            rsvpScrubbing = false;
+            if (rsvpController.getWordCount() > 0) {
+                int idx = (int) Math.round((rsvpScrubSlider.getValue() / 100.0) * (rsvpController.getWordCount() - 1));
+                rsvpController.seekToIndex(idx);
+                syncRsvpUi();
+            }
+        });
+
+        rsvpProgressLabel = new Label("0 / 0 words · Time left: 0:00");
+        rsvpProgressLabel.getStyleClass().addAll("type-12", "text-muted");
+
+        VBox content = new VBox(12, intro, stage, transport, rsvpScrubSlider, rsvpProgressLabel);
+        content.setPadding(new Insets(10, 0, 0, 0));
+        return new Tab("RSVP Speed Reader", content);
+    }
+
+    private void populateFeedSelector() {
+        List<FeedSourceConfig> configured = context.getFeedService().loadFeedConfigs();
+        List<FeedSourceConfig> options = new ArrayList<>();
+        options.add(new FeedSourceConfig("ALL", "All Reputable Feeds", "", ""));
+        options.addAll(configured);
+        feedSelector.setItems(FXCollections.observableArrayList(options));
+        feedSelector.setValue(options.get(0));
+    }
+
+    private void loadSelectedFeedsAsync() {
+        if (activeFeedTask != null) {
+            activeFeedTask.cancel(true);
+        }
+        FeedSourceConfig chosen = feedSelector.getValue();
+        List<FeedSourceConfig> toFetch = (chosen == null || "ALL".equals(chosen.id()))
+                ? context.getFeedService().loadFeedConfigs()
+                : List.of(chosen);
+
+        feedStatusLabel.setText("Loading RSS headlines...");
+        Task<List<HeadlineItem>> task = new Task<>() {
+            @Override
+            protected List<HeadlineItem> call() {
+                List<HeadlineItem> combined = new ArrayList<>();
+                for (FeedSourceConfig feed : toFetch) {
+                    if (isCancelled()) {
+                        break;
+                    }
+                    try {
+                        combined.addAll(context.getFeedService().fetchFeed(feed));
+                    } catch (Exception ignored) {
+                        // Continue merging other feeds gracefully.
+                    }
+                }
+                combined.sort(Comparator.comparing(HeadlineItem::publishedAt).reversed());
+                return List.copyOf(combined);
+            }
+        };
+        activeFeedTask = task;
+        task.setOnSucceeded(e -> {
+            if (task != activeFeedTask) {
+                return;
+            }
+            List<HeadlineItem> items = task.getValue();
+            headlinesListView.setItems(FXCollections.observableArrayList(items));
+            if (items.isEmpty()) {
+                feedStatusLabel.setText("Feeds unavailable offline — use Offline Sample or paste a cached URL.");
+            } else {
+                feedStatusLabel.setText("Loaded " + items.size() + " headlines from " + toFetch.size() + " feed(s).");
+            }
+        });
+        startDaemon(task, "daypulse-rss-feeds");
+    }
+
+    private void loadArticleFromUrlAsync(String url) {
+        if (url == null || url.isBlank()) {
+            feedStatusLabel.setText("Paste a full http(s):// article URL first.");
+            return;
+        }
+        if (activeArticleTask != null) {
+            activeArticleTask.cancel(true);
+        }
+        feedStatusLabel.setText("Extracting clean article prose...");
+        Task<Article> task = new Task<>() {
+            @Override
+            protected Article call() throws Exception {
+                return context.getArticleExtractor().fetchAndExtract(url);
+            }
+        };
+        activeArticleTask = task;
+        task.setOnSucceeded(e -> {
+            if (task == activeArticleTask) {
+                displayArticle(task.getValue(), true);
+                feedStatusLabel.setText("Loaded '" + task.getValue().title() + "' (" + task.getValue().wordCount() + " words).");
+            }
+        });
+        task.setOnFailed(e -> {
+            if (task == activeArticleTask) {
+                Throwable ex = task.getException();
+                feedStatusLabel.setText(ex != null && ex.getMessage() != null
+                        ? ex.getMessage()
+                        : "Could not extract article text from URL.");
+            }
+        });
+        startDaemon(task, "daypulse-article-extract");
+    }
+
+    private void displayArticle(Article article, boolean logReadEvent) {
+        this.currentArticle = article;
+        this.highlightedAxis = null;
+
+        articleTitleLabel.setText(article.title());
+        String byline = article.byline().isBlank() ? "" : article.byline() + " · ";
+        String pub = article.publishedLabel().isBlank() ? "" : article.publishedLabel() + " · ";
+        articleMetaLabel.setText(byline + article.sourceName() + " · " + pub
+                + article.wordCount() + " words (" + article.estimatedMinutesToRead() + " min read)");
+        openExternalArticleBtn.setDisable(!article.url().startsWith("http"));
+
+        this.currentReport = context.getLanguageAnalyzer().analyze(article);
+        renderArticleTextFlow();
+        renderLanguageSignals();
+        loadWikipediaContextAsync(article);
+
+        rsvpController.loadText(article.cleanText());
+        syncRsvpUi();
+
+        if (logReadEvent) {
+            logArticleRead(article);
+        }
+    }
+
+    private void renderLanguageSignals() {
+        if (currentReport == null) {
+            return;
+        }
+        radarCanvas.updateData(currentReport.axes(), context.resolveActiveThemeMode(), context.getMotionSettings().isReduceMotion());
+        axisRowsBox.getChildren().clear();
+        for (AnalysisAxis.AxisResult axis : currentReport.axes()) {
+            Label nameLbl = new Label(axis.displayName());
+            nameLbl.getStyleClass().add("type-12");
+            Region sp = new Region();
+            HBox.setHgrow(sp, Priority.ALWAYS);
+            Label scoreLbl = new Label(Math.round(axis.score()) + "/100");
+            scoreLbl.getStyleClass().add("type-12");
+            HBox top = new HBox(6, nameLbl, sp, scoreLbl);
+
+            ProgressBar bar = new ProgressBar(axis.score() / 100.0);
+            bar.setMaxWidth(Double.MAX_VALUE);
+            bar.setPrefHeight(6);
+
+            VBox rowCard = new VBox(4, top, bar);
+            rowCard.getStyleClass().add("glass-card-subtle");
+            rowCard.setPadding(new Insets(8, 10, 8, 10));
+            rowCard.setStyle("-fx-cursor: hand;");
+            rowCard.setOnMouseClicked(e -> selectSignalAxis(axis, true));
+            axisRowsBox.getChildren().add(rowCard);
+        }
+    }
+
+    private void selectSignalAxis(AnalysisAxis.AxisResult axis, boolean jumpToReader) {
+        this.highlightedAxis = axis;
+        radarCanvas.setSelectedAxisId(axis == null ? "" : axis.axisId());
+        if (axis == null) {
+            axisDetailLabel.setText("Click any axis row or radar label to inspect and highlight matching phrases.");
+        } else {
+            String matchesPreview = axis.matchedPhrases().isEmpty()
+                    ? "No literal phrases highlighted."
+                    : "Triggers: " + String.join(", ", axis.matchedPhrases().stream().limit(10).toList());
+            axisDetailLabel.setText(axis.displayName() + " (" + Math.round(axis.score()) + "/100)\n"
+                    + axis.explanation() + "\n" + matchesPreview);
+        }
+        applyAxisHighlight(axis);
+        if (jumpToReader && axis != null && !axis.matchedPhrases().isEmpty()) {
+            inspectorTabs.getSelectionModel().select(readerTab);
+        }
+    }
+
+    private void applyAxisHighlight(AnalysisAxis.AxisResult axis) {
+        this.highlightedAxis = axis;
+        HBox highlightBar = (HBox) highlightBannerLabel.getUserData();
+        if (axis == null || axis.matchedPhrases().isEmpty()) {
+            highlightBar.setVisible(false);
+            highlightBar.setManaged(false);
+            radarCanvas.setSelectedAxisId("");
+        } else {
+            highlightBannerLabel.setText("Highlighting " + axis.displayName()
+                    + " (" + axis.matchedPhrases().size() + " distinct phrases)");
+            highlightBar.setVisible(true);
+            highlightBar.setManaged(true);
+        }
+        renderArticleTextFlow();
+    }
+
+    private void renderArticleTextFlow() {
+        articleTextFlow.getChildren().clear();
+        if (currentArticle == null) {
+            return;
+        }
+        boolean dark = context.resolveActiveThemeMode() == ThemeMode.DARK;
+        Color bodyColor = dark ? Color.rgb(236, 240, 250, 0.92) : Color.rgb(22, 30, 46, 0.92);
+        Color highlightColor = dark ? Color.web("#FBBF24") : Color.web("#D97706");
+
+        Pattern highlightPattern = buildHighlightPattern(highlightedAxis);
+        List<String> paragraphs = currentArticle.paragraphs();
+        for (int i = 0; i < paragraphs.size(); i++) {
+            String p = paragraphs.get(i);
+            appendParagraphSpans(p, highlightPattern, bodyColor, highlightColor);
+            if (i + 1 < paragraphs.size()) {
+                Text nl = new Text("\n\n");
+                articleTextFlow.getChildren().add(nl);
+            }
+        }
+    }
+
+    private void appendParagraphSpans(String paragraph, Pattern pattern, Color normalColor, Color highlightColor) {
+        if (pattern == null) {
+            Text t = new Text(paragraph);
+            t.setFont(Font.font("Inter", 14));
+            t.setFill(normalColor);
+            articleTextFlow.getChildren().add(t);
+            return;
+        }
+        Matcher m = pattern.matcher(paragraph);
+        int cursor = 0;
+        while (m.find()) {
+            if (m.start() > cursor) {
+                Text pre = new Text(paragraph.substring(cursor, m.start()));
+                pre.setFont(Font.font("Inter", 14));
+                pre.setFill(normalColor);
+                articleTextFlow.getChildren().add(pre);
+            }
+            Text hit = new Text(paragraph.substring(m.start(), m.end()));
+            hit.setFont(Font.font("Inter", FontWeight.BOLD, 14));
+            hit.setFill(highlightColor);
+            hit.setUnderline(true);
+            articleTextFlow.getChildren().add(hit);
+            cursor = m.end();
+        }
+        if (cursor < paragraph.length()) {
+            Text tail = new Text(paragraph.substring(cursor));
+            tail.setFont(Font.font("Inter", 14));
+            tail.setFill(normalColor);
+            articleTextFlow.getChildren().add(tail);
+        }
+    }
+
+    private static Pattern buildHighlightPattern(AnalysisAxis.AxisResult axis) {
+        if (axis == null || axis.matchedPhrases().isEmpty()) {
+            return null;
+        }
+        List<String> quotedPatterns = axis.matchedPhrases().stream()
+                .filter(p -> p != null && p.length() >= 2)
+                .distinct()
+                .sorted(Comparator.comparingInt(String::length).reversed())
+                .limit(45)
+                .map(p -> p.matches("[A-Za-z0-9 '-]+") ? ("\\b" + Pattern.quote(p) + "\\b") : Pattern.quote(p))
+                .toList();
+        if (quotedPatterns.isEmpty()) {
+            return null;
+        }
+        return Pattern.compile("(" + String.join("|", quotedPatterns) + ")", Pattern.CASE_INSENSITIVE);
+    }
+
+    private void loadWikipediaContextAsync(Article article) {
+        if (activeWikiTask != null) {
+            activeWikiTask.cancel(true);
+        }
+        wikiCardsBox.getChildren().clear();
+        wikiStatusLabel.setText("Fetching neutral Wikipedia background summaries...");
+        Task<List<WikipediaService.WikiSummary>> task = new Task<>() {
+            @Override
+            protected List<WikipediaService.WikiSummary> call() {
+                return context.getWikipediaService().fetchContextCards(article, 3);
+            }
+        };
+        activeWikiTask = task;
+        task.setOnSucceeded(e -> {
+            if (task == activeWikiTask) {
+                renderWikiCards(task.getValue());
+            }
+        });
+        task.setOnFailed(e -> {
+            if (task == activeWikiTask) {
+                wikiStatusLabel.setText("Wikipedia summaries unavailable offline.");
+            }
+        });
+        startDaemon(task, "daypulse-wiki-context");
+    }
+
+    private void renderWikiCards(List<WikipediaService.WikiSummary> summaries) {
+        wikiCardsBox.getChildren().clear();
+        if (summaries == null || summaries.isEmpty()) {
+            wikiStatusLabel.setText("No Wikipedia context cards matched or host offline.");
+            return;
+        }
+        wikiStatusLabel.setText("Loaded " + summaries.size() + " Wikipedia context card(s).");
+        for (WikipediaService.WikiSummary sum : summaries) {
+            VBox card = new VBox(8);
+            card.getStyleClass().add("glass-card-subtle");
+
+            HBox top = new HBox(10);
+            top.setAlignment(Pos.CENTER_LEFT);
+
+            Label titleLbl = new Label(sum.title());
+            titleLbl.getStyleClass().addAll("font-serif", "type-16");
+            Label descLbl = new Label(sum.description());
+            descLbl.getStyleClass().addAll("type-12", "text-muted");
+            VBox titles = new VBox(2, titleLbl, descLbl);
+            HBox.setHgrow(titles, Priority.ALWAYS);
+
+            if (sum.status() == WikipediaService.SummaryStatus.DISAMBIGUATION) {
+                top.getChildren().addAll(titles, new Chip("Disambiguation", "chip-amber", null));
+            } else {
+                top.getChildren().add(titles);
+            }
+
+            if (!sum.thumbnailUrl().isBlank()) {
+                ImageView iv = new ImageView();
+                iv.setFitWidth(56);
+                iv.setFitHeight(56);
+                iv.setPreserveRatio(true);
+                Rectangle clip = new Rectangle(56, 56);
+                clip.setArcWidth(10);
+                clip.setArcHeight(10);
+                iv.setClip(clip);
+                top.getChildren().add(0, iv);
+                Thread imgThread = new Thread(() -> context.getArtworkCache()
+                        .loadThumbnail(sum.thumbnailUrl(), 112)
+                        .ifPresent(img -> Platform.runLater(() -> iv.setImage(img))),
+                        "daypulse-wiki-thumb");
+                imgThread.setDaemon(true);
+                imgThread.start();
+            }
+
+            Label extractLbl = new Label(sum.extract());
+            extractLbl.getStyleClass().add("type-12");
+            extractLbl.setWrapText(true);
+
+            Button openWikiBtn = new Button("Read Full Article on Wikipedia");
+            openWikiBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
+            openWikiBtn.setOnAction(e -> context.getEventBus().publish(
+                    new DayPulseEvent.OpenExternalUrlRequested(context.getClock().instant(), sum.pageUrl())));
+
+            card.getChildren().addAll(top, extractLbl, openWikiBtn);
+            wikiCardsBox.getChildren().add(card);
+        }
+    }
+
+    private void setupRsvpLoop() {
+        rsvpTimer = new AnimationTimer() {
+            @Override
+            public void handle(long now) {
+                if (lastRsvpNanos == 0L) {
+                    lastRsvpNanos = now;
+                    return;
+                }
+                long elapsed = Math.min(100_000_000L, Math.max(0L, now - lastRsvpNanos));
+                lastRsvpNanos = now;
+                if (rsvpController.onFrame(elapsed)) {
+                    syncRsvpUi();
+                } else if (!rsvpController.isPlaying()) {
+                    stop();
+                    syncRsvpUi();
+                }
+            }
+        };
+    }
+
+    private void toggleRsvpPlayback() {
+        rsvpController.togglePlayPause();
+        if (rsvpController.isPlaying()) {
+            lastRsvpNanos = 0L;
+            rsvpTimer.start();
+        } else {
+            rsvpTimer.stop();
+        }
+        syncRsvpUi();
+    }
+
+    private void syncRsvpUi() {
+        if (rsvpPrefixLabel == null) {
+            return;
+        }
+        RsvpController.RsvpWord word = rsvpController.getCurrentWord();
+        rsvpPrefixLabel.setText(word.prefix());
+        rsvpOrpLabel.setText(word.orpChar().isEmpty() ? "—" : word.orpChar());
+        rsvpSuffixLabel.setText(word.suffix());
+        rsvpPlayPauseBtn.setText(rsvpController.isPlaying() ? "Pause" : "Play");
+
+        int count = rsvpController.getWordCount();
+        int idx = count > 0 ? rsvpController.getCurrentIndex() + 1 : 0;
+        int remSec = rsvpController.getEstimatedRemainingSeconds();
+        rsvpProgressLabel.setText(String.format(Locale.ROOT,
+                "%d / %d words  ·  Time left: %d:%02d", idx, count, remSec / 60, remSec % 60));
+
+        if (!rsvpScrubbing && count > 1) {
+            rsvpScrubSlider.setValue((rsvpController.getCurrentIndex() * 100.0) / (count - 1));
+        }
+    }
+
+    private void logArticleRead(Article article) {
+        if (readLog.isEmpty() || !readLog.get(0).url().equals(article.url())) {
+            readLog.add(0, new ReadLogEntry(article.title(), article.url(), article.wordCount(), context.getClock().instant()));
+            context.getEventBus().publish(new DayPulseEvent.ArticleRead(
+                    context.getClock().instant(), article.title(), article.url(), article.wordCount()));
+        }
+    }
+
+    private void loadBuiltInSampleArticle() {
+        String p1 = "Community solar battery microgrids expanded across twelve villages in northern Bangladesh this quarter, bringing steady daytime electricity to workshops and irrigation pumps.";
+        String p2 = "According to Dr. Rahim, director of the rural energy program, battery costs fell eighteen percent compared with previous installations. \"Shared storage helps small farms keep grain mills running past dusk,\" Dr. Rahim said.";
+        String p3 = "However, independent grid engineers caution that monsoon cloud cover could reduce output partially during July, and maintenance cooperatives will require ongoing training.";
+        String body = p1 + "\n\n" + p2 + "\n\n" + p3;
+        Article sample = new Article(
+                "https://en.wikipedia.org/wiki/Bangladesh",
+                "Community Solar Microgrids Expand Across Northern Bangladesh",
+                "Sample Offline Digest",
+                "DayPulse Sample",
+                "2026-12-05",
+                List.of(p1, p2, p3),
+                body,
+                body.split("\\s+").length,
+                2);
+        displayArticle(sample, false);
+    }
+
+    private void cancelTasks() {
+        if (activeFeedTask != null) {
+            activeFeedTask.cancel(true);
+        }
+        if (activeArticleTask != null) {
+            activeArticleTask.cancel(true);
+        }
+        if (activeWikiTask != null) {
+            activeWikiTask.cancel(true);
+        }
+    }
+
+    private static void startDaemon(Task<?> task, String name) {
+        Thread t = new Thread(task, name);
+        t.setDaemon(true);
+        t.start();
     }
 }

@@ -18,6 +18,10 @@ import com.daypulse.data.SecretsStore;
 import com.daypulse.data.Vault;
 import com.daypulse.net.HttpGateway;
 import com.daypulse.net.JdkHttpGateway;
+import com.daypulse.read.ArticleExtractor;
+import com.daypulse.read.FeedService;
+import com.daypulse.read.LanguageAnalyzer;
+import com.daypulse.read.WikipediaService;
 import com.daypulse.sound.ArtworkCache;
 import com.daypulse.sound.AudioBackend;
 import com.daypulse.sound.FakeAudioBackend;
@@ -83,6 +87,10 @@ public final class AppContext {
     private final IngredientSubstituter ingredientSubstituter;
     private final OpenFoodFactsClient openFoodFactsClient;
     private final NutritionService nutritionService;
+    private final FeedService feedService;
+    private final ArticleExtractor articleExtractor;
+    private final LanguageAnalyzer languageAnalyzer;
+    private final WikipediaService wikipediaService;
 
     private Settings settings;
     private DemoOverrides demoOverrides = DemoOverrides.none();
@@ -133,6 +141,10 @@ public final class AppContext {
         this.ingredientSubstituter = new IngredientSubstituter();
         this.openFoodFactsClient = new OpenFoodFactsClient(httpGateway, vault);
         this.nutritionService = new NutritionService(this.openFoodFactsClient);
+        this.feedService = new FeedService(httpGateway, vault);
+        this.articleExtractor = new ArticleExtractor(httpGateway, vault);
+        this.languageAnalyzer = new LanguageAnalyzer();
+        this.wikipediaService = new WikipediaService(httpGateway, vault);
         AudioBackend audioBackend = createAudioBackend();
         this.playerEngine = new PlayerEngine(
                 audioBackend,
@@ -257,6 +269,22 @@ public final class AppContext {
 
     public NutritionService getNutritionService() {
         return nutritionService;
+    }
+
+    public FeedService getFeedService() {
+        return feedService;
+    }
+
+    public ArticleExtractor getArticleExtractor() {
+        return articleExtractor;
+    }
+
+    public LanguageAnalyzer getLanguageAnalyzer() {
+        return languageAnalyzer;
+    }
+
+    public WikipediaService getWikipediaService() {
+        return wikipediaService;
     }
 
     public PlayerEngine getPlayerEngine() {

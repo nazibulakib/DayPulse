@@ -403,6 +403,18 @@ public class ShellController {
                 event -> Platform.runLater(() -> registry.findById("soundpulse").ifPresent(this::selectModule)));
         context.getEventBus().subscribe(DayPulseEvent.OpenSettingsRequested.class,
                 event -> Platform.runLater(settingsOverlay::open));
+        context.getEventBus().subscribe(DayPulseEvent.OpenExternalUrlRequested.class,
+                event -> Platform.runLater(() -> openExternalSafe(event.url())));
+    }
+
+    private void openExternalSafe(String rawUrl) {
+        if (rawUrl == null || rawUrl.isBlank()) {
+            return;
+        }
+        String lower = rawUrl.trim().toLowerCase(Locale.ROOT);
+        if (lower.startsWith("https://") || lower.startsWith("http://")) {
+            externalUrlOpener.accept(rawUrl.trim());
+        }
     }
 
     private void syncFromSettings(Settings settings) {

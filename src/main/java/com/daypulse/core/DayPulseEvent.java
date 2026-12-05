@@ -21,7 +21,8 @@ public sealed interface DayPulseEvent permits
         DayPulseEvent.DemoOverridesChanged,
         DayPulseEvent.StreakUpdated,
         DayPulseEvent.MoodSoundtrackRequested,
-        DayPulseEvent.OpenSettingsRequested {
+        DayPulseEvent.OpenSettingsRequested,
+        DayPulseEvent.OpenExternalUrlRequested {
 
     Instant occurredAt();
 
@@ -64,5 +65,8 @@ public sealed interface DayPulseEvent permits
             implements DayPulseEvent {}
 
     record OpenSettingsRequested(Instant occurredAt)
+            implements DayPulseEvent {}
+
+    record OpenExternalUrlRequested(Instant occurredAt, String url)
             implements DayPulseEvent {}
 }

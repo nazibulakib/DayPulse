@@ -1,0 +1,38 @@
+[
+  {
+    "id": "dailystar-bd",
+    "name": "The Daily Star (BD)",
+    "region": "Bangladesh",
+    "url": "https://www.thedailystar.net/news/bangladesh/rss.xml"
+  },
+  {
+    "id": "prothomalo-en",
+    "name": "Prothom Alo (EN)",
+    "region": "Bangladesh",
+    "url": "https://en.prothomalo.com/feed"
+  },
+  {
+    "id": "bbc-asia",
+    "name": "BBC News Asia",
+    "region": "Asia",
+    "url": "https://feeds.bbci.co.uk/news/world/asia/rss.xml"
+  },
+  {
+    "id": "bbc-world",
+    "name": "BBC News World",
+    "region": "World",
+    "url": "https://feeds.bbci.co.uk/news/world/rss.xml"
+  },
+  {
+    "id": "npr-world",
+    "name": "NPR World",
+    "region": "World",
+    "url": "https://feeds.npr.org/1004/rss.xml"
+  },
+  {
+    "id": "arstechnica",
+    "name": "Ars Technica",
+    "region": "Tech & Science",
+    "url": "https://feeds.arstechnica.com/arstechnica/index"
+  }
+]

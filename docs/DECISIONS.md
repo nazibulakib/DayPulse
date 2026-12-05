@@ -14,7 +14,7 @@
    - JavaFX Prism renders static `.ttf` files consistently across macOS, Windows, and Linux, whereas variable font axes are not uniformly supported in JavaFX 21.
    - Bundled static weights of **Inter** (`Regular`, `Medium`, `SemiBold`, `Bold`) for UI and **Source Serif 4** (`Regular`, `Semibold`, `Bold`) for editorial headers and large numerals, along with their SIL Open Font License 1.1 files (`Inter-OFL.txt`, `SourceSerif4-OFL.txt`).
 
-4. **Theme Architecture & Fake Glass**
+4. **Theme Architecture & Simulated Glass Surfaces**
    - JavaFX lacks native backdrop blur on translucent regions; `GlassPane` and `Card` simulate glass using top-to-bottom translucent linear gradients, 1 px borders, and Gaussian drop shadows.
    - `dark.css` and `light.css` define semantic `-dp-*` lookup color variables consumed by `base.css` and `components.css`, making theme switching instantaneous and isolated.
 
@@ -98,6 +98,23 @@
 
 25. **Synchronized Backward-Scheduled Kitchen Timeline (`TimelineScheduler`, `TimelineRunner`, `TimelineCanvas`)**
     - Aligns 1+ dishes so every lane finishes together at `T_max = max(D_i)` (`startOffset = T_max - D_i`), merges overlapping non-passive steps into busy-moment warnings, and drives live alerts that chime (`AudioClip`), duck `PlayerEngine` (`0.35`, `2.2s`), and publish `DayPulseEvent.KitchenAlertFired`.
+
+## Phase 7 — VeriRead
+
+26. **XML Feed Parsing & Pure-Text Article Extraction (`FeedService`, `ArticleExtractor`)**
+    - Parses configurable RSS 2.0 / Atom feeds (`feeds.json`) strictly with `Jsoup.parse(xml, "", Parser.xmlParser())`, supporting 2-digit and 4-digit RFC-1123 and ISO-8601 publication timestamps and 15-minute `Vault` caching.
+    - `ArticleExtractor` prefers schema.org `NewsArticle` JSON-LD + semantic `<article>` containers before falling back to a link-penalized paragraph-density heuristic, strips navigation/ads/comments, and renders prose in pure JavaFX `TextFlow` without injecting external HTML into WebViews; outbound URLs open via `HostServices`.
+
+27. **Five Polymorphic Writing-Style Signal Axes (`AnalysisAxis`, `LanguageAnalyzer`, `RadarChartCanvas`)**
+    - Models all five dimensions (`SensationalismAxis`, `EmotionalIntensityAxis`, `HeadlineBodyMismatchAxis`, `AttributionAxis`, `BalanceHedgingAxis`) as concrete subclasses of `AnalysisAxis` evaluated polymorphically by `LanguageAnalyzer`.
+    - Strictly labels outputs as **"Language signals"** (writing-style patterns normalized per 100 words alongside an explicit disclaimer) rather than factual judgments or ratings. Clicking any axis or pentagon vertex highlights the exact matched trigger phrases inside `Article Reader`.
+
+28. **Serial Wikimedia REST Summaries (`EntityExtractor`, `WikipediaService`)**
+    - Extracts up to 3 capitalized multi-word entity candidates and queries `en.wikipedia.org/api/rest_v1/page/summary/` sequentially using DayPulse's descriptive `User-Agent` and 24-hour disk caching, handling `standard`, `disambiguation`, and HTTP `404` states cleanly.
+
+29. **Calibrated ORP RSVP Reader (`RsvpController`)**
+    - Computes optimal fixation letters (`computeOrpIndex`) and punctuation/long-word timing multipliers (`1.4x` clause, `1.9x` sentence end, `1.25x` >= 9 letters), driven strictly by elapsed nanoseconds in `AnimationTimer` (`200–600 WPM`, step `25`) without sleeping threads.
+
 
 
 

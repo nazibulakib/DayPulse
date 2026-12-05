@@ -208,9 +208,8 @@ public class SettingsOverlay extends StackPane {
         aboutTitle.getStyleClass().add("type-14");
         Label aboutBody = new Label(
                 "DayPulse stores all preferences, playlists, favorites, logs, and caches locally in ~/.daypulse/. "
-                        + "Active sources: Open-Meteo.com (CC BY 4.0), Radio Browser, Jamendo API v3.0 (CC), "
-                        + "TheMealDB (API v1), schema.org Recipe pages, and Open Food Facts (ODbL). "
-                        + "Upcoming sources: Wikipedia and RSS feeds.");
+                        + "Data sources: Open-Meteo.com (CC BY 4.0), Radio Browser, Jamendo API v3.0 (CC), "
+                        + "TheMealDB (API v1), Open Food Facts (ODbL), Wikimedia REST API (CC BY-SA 4.0), and curated RSS feeds.");
         aboutBody.getStyleClass().addAll("type-12", "text-muted");
         aboutBody.setWrapText(true);
         aboutBox.getChildren().addAll(aboutTitle, aboutBody);
