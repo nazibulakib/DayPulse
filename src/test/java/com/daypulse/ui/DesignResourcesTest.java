@@ -31,6 +31,8 @@ class DesignResourcesTest {
             "/images/icon/daypulse-icon.svg",
             "/data/beverages.json",
             "/data/mood-tags.json",
+            "/data/substitutions.json",
+            "/data/nutrition-ref.json",
             "/audio/chime.wav"
     );
 

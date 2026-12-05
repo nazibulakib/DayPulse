@@ -1,5 +1,10 @@
 package com.daypulse.app;
 
+import com.daypulse.cook.IngredientSubstituter;
+import com.daypulse.cook.NutritionService;
+import com.daypulse.cook.OpenFoodFactsClient;
+import com.daypulse.cook.RecipeScraper;
+import com.daypulse.cook.TheMealDbRecipeSource;
 import com.daypulse.core.AppEventBus;
 import com.daypulse.core.CityLocation;
 import com.daypulse.core.DayPulseEvent;
@@ -73,6 +78,11 @@ public final class AppContext {
     private final PlaylistStore playlistStore;
     private final ArtworkCache artworkCache;
     private final PlayerEngine playerEngine;
+    private final TheMealDbRecipeSource mealDbRecipeSource;
+    private final RecipeScraper recipeScraper;
+    private final IngredientSubstituter ingredientSubstituter;
+    private final OpenFoodFactsClient openFoodFactsClient;
+    private final NutritionService nutritionService;
 
     private Settings settings;
     private DemoOverrides demoOverrides = DemoOverrides.none();
@@ -118,6 +128,11 @@ public final class AppContext {
         this.jamendoSource = new JamendoSource(httpGateway, secretsStore, vault);
         this.playlistStore = new PlaylistStore(vault);
         this.artworkCache = new ArtworkCache(httpGateway, vault);
+        this.mealDbRecipeSource = new TheMealDbRecipeSource(httpGateway, vault);
+        this.recipeScraper = new RecipeScraper(httpGateway);
+        this.ingredientSubstituter = new IngredientSubstituter();
+        this.openFoodFactsClient = new OpenFoodFactsClient(httpGateway, vault);
+        this.nutritionService = new NutritionService(this.openFoodFactsClient);
         AudioBackend audioBackend = createAudioBackend();
         this.playerEngine = new PlayerEngine(
                 audioBackend,
@@ -222,6 +237,26 @@ public final class AppContext {
 
     public ArtworkCache getArtworkCache() {
         return artworkCache;
+    }
+
+    public TheMealDbRecipeSource getMealDbRecipeSource() {
+        return mealDbRecipeSource;
+    }
+
+    public RecipeScraper getRecipeScraper() {
+        return recipeScraper;
+    }
+
+    public IngredientSubstituter getIngredientSubstituter() {
+        return ingredientSubstituter;
+    }
+
+    public OpenFoodFactsClient getOpenFoodFactsClient() {
+        return openFoodFactsClient;
+    }
+
+    public NutritionService getNutritionService() {
+        return nutritionService;
     }
 
     public PlayerEngine getPlayerEngine() {

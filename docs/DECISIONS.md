@@ -87,6 +87,19 @@
 22. **Data-Driven Weather Soundtrack (`WeatherMoodMapper` & `mood-tags.json`)**
     - `WeatherMoodMapper` loads weather/phase mood pairings from `/data/mood-tags.json`, powering a clickable soundtrack chip on `MorningPulseModule` that publishes a `MoodSoundtrackRequested` event to switch workspaces and start fitting audio using Jamendo (when configured) -> Radio Browser -> Local Library fallback order.
 
+## Phase 6 — CookShift
+
+23. **Polymorphic Recipe Sources & Schema.org Extraction (`TheMealDbRecipeSource`, `RecipeScraper`)**
+    - Both classes implement `RecipeSource` and normalize results into the immutable `Recipe` record (`Ingredient` + `RecipeStep`).
+    - `RecipeScraper` prefers JSON-LD (`@type` matching `"Recipe"` inside root objects, root arrays, and `@graph`, including `HowToStep`/`HowToSection` and `ISO-8601` durations), falls back to Jsoup semantic HTML selectors, and rejects HTTP 401/402/403 or CAPTCHA/bot challenge pages cleanly without bypassing paywalls or anti-bot gates.
+
+24. **Open Food Facts Endpoint Routing (`OpenFoodFactsClient`, `NutritionService`)**
+    - Because `/api/v2/search?search_terms=...` currently gates keyword searches behind an Open Food Facts account page, `OpenFoodFactsClient` routes keyword queries to the public `https://search.openfoodfacts.org/search` JSON endpoint (`fields` filtered, 24 h cache TTL via `Vault`) and supports v2 product barcode JSON lookups, always pairing output with the bundled USDA/staple baseline and ODbL disclaimer.
+
+25. **Synchronized Backward-Scheduled Kitchen Timeline (`TimelineScheduler`, `TimelineRunner`, `TimelineCanvas`)**
+    - Aligns 1+ dishes so every lane finishes together at `T_max = max(D_i)` (`startOffset = T_max - D_i`), merges overlapping non-passive steps into busy-moment warnings, and drives live alerts that chime (`AudioClip`), duck `PlayerEngine` (`0.35`, `2.2s`), and publish `DayPulseEvent.KitchenAlertFired`.
+
+
 
 
 

@@ -31,4 +31,22 @@ All network providers used by DayPulse are accessed purely for non-commercial un
 - **Terms & License:** Non-commercial / student Read-Only tier allows up to 35,000 API calls/month (`https://devportal.jamendo.com/`). Every track carries a Creative Commons license (`license_ccurl`) and must display artist/title/license attribution without claiming ownership or downloading/ripping streams.
 - **Credentials:** Requires a user-supplied free `client_id` stored locally in `~/.daypulse/secrets.json` (configured in Settings or the SoundPulse setup card) or `DAYPULSE_JAMENDO_CLIENT_ID`. DayPulse operates fully without it.
 
+## Recipes — TheMealDB & schema.org Recipe Pages
+- **Verified:** 2026-12-05
+- **TheMealDB Endpoints (v1 free test key `1`):**
+  - Search by meal name: `https://www.themealdb.com/api/json/v1/1/search.php?s=<query>`
+  - Lookup meal by ID: `https://www.themealdb.com/api/json/v1/1/lookup.php?i=<idMeal>`
+  - Random meal: `https://www.themealdb.com/api/json/v1/1/random.php`
+  - List categories: `https://www.themealdb.com/api/json/v1/1/categories.php`
+- **Terms & License:** Test key `1` is strictly for local/educational/non-app-store projects (`https://www.themealdb.com/api.php`). Official API responses may be modified into domain recipes, while direct HTML scraping of `themealdb.com` itself is prohibited; custom recipe photography links back to the source.
+- **User-Supplied Recipe URLs:** Parsed via `RecipeScraper` using schema.org JSON-LD (`Recipe` / `@graph` / `HowToStep`) with a respectful HTML fallback and clear paywall/bot-block error reporting without bypassing paywalls or anti-bot gates.
+
+## Ingredient Nutrition — Open Food Facts
+- **Verified:** 2026-12-05
+- **Endpoints:**
+  - Full-text search (`Search-a-licious` public search JSON): `https://search.openfoodfacts.org/search?q=<query>&page_size=<n>&fields=code,product_name,product_name_en,nutriments`
+  - Product lookup by barcode (v2): `https://world.openfoodfacts.org/api/v2/product/<barcode>.json?fields=code,product_name,nutriments`
+- **Terms & License:** Open Food Facts database text and nutrition facts are licensed under the **Open Database License (ODbL)**; product photos (if shown) carry **CC BY-SA**. All requests must include a descriptive `User-Agent` (`DayPulse/1.0 (university project)`), and UI screens displaying Open Food Facts nutrition estimates must credit `Open Food Facts (ODbL)`.
+
+
 

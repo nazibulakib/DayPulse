@@ -1,0 +1,262 @@
+[
+  {
+    "target": "buttermilk",
+    "options": [
+      {
+        "substitute": "Milk + lemon juice or white vinegar",
+        "multiplier": 1.0,
+        "unitHint": "1 tbsp acid per cup of milk (let sit 5 min)",
+        "tags": ["Pantry Swap"],
+        "note": "Identical acidity for pancakes, biscuits, and tender cakes."
+      },
+      {
+        "substitute": "Plain yogurt or kefir thinned with water",
+        "multiplier": 1.0,
+        "unitHint": "3/4 cup yogurt + 1/4 cup water per cup",
+        "tags": ["Pantry Swap"],
+        "note": "Matches creamy viscosity and tang."
+      },
+      {
+        "substitute": "Oat or soy milk + apple cider vinegar",
+        "multiplier": 1.0,
+        "unitHint": "1 tbsp vinegar per cup plant milk",
+        "tags": ["Vegan", "Dairy-Free"],
+        "note": "Best non-dairy curdling behavior for baking."
+      }
+    ]
+  },
+  {
+    "target": "heavy cream",
+    "options": [
+      {
+        "substitute": "Full-fat coconut cream (chilled)",
+        "multiplier": 1.0,
+        "unitHint": "1:1 ratio",
+        "tags": ["Vegan", "Dairy-Free"],
+        "note": "Great richness for curries and whipped toppings."
+      },
+      {
+        "substitute": "Milk + melted unsalted butter",
+        "multiplier": 1.0,
+        "unitHint": "3/4 cup whole milk + 1/4 cup melted butter per cup",
+        "tags": ["Pantry Swap"],
+        "note": "Works for sauces, soups, and baking (will not whip)."
+      }
+    ]
+  },
+  {
+    "target": "butter",
+    "options": [
+      {
+        "substitute": "Ghee (clarified butter)",
+        "multiplier": 1.0,
+        "unitHint": "1:1 ratio",
+        "tags": ["Pantry Swap"],
+        "note": "Higher smoke point for searing and curries."
+      },
+      {
+        "substitute": "Extra-virgin olive oil or coconut oil",
+        "multiplier": 0.75,
+        "unitHint": "3/4 amount of butter",
+        "tags": ["Vegan", "Dairy-Free"],
+        "note": "Oil is 100% fat vs ~80% in butter; reduce slightly to avoid greasiness."
+      }
+    ]
+  },
+  {
+    "target": "egg",
+    "options": [
+      {
+        "substitute": "Ground flaxseed + warm water (flax egg)",
+        "multiplier": 1.0,
+        "unitHint": "1 tbsp flax meal + 3 tbsp water per egg (rest 5 min)",
+        "tags": ["Vegan", "Dairy-Free"],
+        "note": "Best binder for cookies, pancakes, and muffins."
+      },
+      {
+        "substitute": "Unsweetened applesauce or mashed ripe banana",
+        "multiplier": 1.0,
+        "unitHint": "1/4 cup (60 g) per egg",
+        "tags": ["Vegan", "Pantry Swap"],
+        "note": "Adds moisture in cakes and quick breads."
+      }
+    ]
+  },
+  {
+    "target": "all-purpose flour",
+    "options": [
+      {
+        "substitute": "1:1 Gluten-free baking flour blend (with xanthan gum)",
+        "multiplier": 1.0,
+        "unitHint": "1:1 by weight",
+        "tags": ["Gluten-Free"],
+        "note": "Maintains structure in batters without extra gum."
+      },
+      {
+        "substitute": "Whole wheat pastry flour",
+        "multiplier": 0.9,
+        "unitHint": "Use slightly less (~7/8 cup per cup) or add 1 tbsp liquid",
+        "tags": ["Pantry Swap"],
+        "note": "Nuttier flavor and higher fiber."
+      }
+    ]
+  },
+  {
+    "target": "brown sugar",
+    "options": [
+      {
+        "substitute": "White granulated sugar + molasses",
+        "multiplier": 1.0,
+        "unitHint": "1 cup sugar + 1 tbsp molasses",
+        "tags": ["Pantry Swap"],
+        "note": "Restores caramel flavor and chewy moisture."
+      }
+    ]
+  },
+  {
+    "target": "honey",
+    "options": [
+      {
+        "substitute": "Maple syrup or agave nectar",
+        "multiplier": 1.0,
+        "unitHint": "1:1 ratio",
+        "tags": ["Vegan", "Pantry Swap"],
+        "note": "Slightly thinner syrup; reduce other liquids by 1 tbsp if needed."
+      }
+    ]
+  },
+  {
+    "target": "sour cream",
+    "options": [
+      {
+        "substitute": "Plain Greek yogurt",
+        "multiplier": 1.0,
+        "unitHint": "1:1 ratio",
+        "tags": ["Pantry Swap"],
+        "note": "Higher protein with matching tangy creaminess."
+      }
+    ]
+  },
+  {
+    "target": "yogurt",
+    "options": [
+      {
+        "substitute": "Sour cream or buttermilk",
+        "multiplier": 1.0,
+        "unitHint": "1:1 ratio (or 3/4 cup buttermilk)",
+        "tags": ["Pantry Swap"],
+        "note": "Great in marinades and batters."
+      },
+      {
+        "substitute": "Unsweetened coconut milk yogurt",
+        "multiplier": 1.0,
+        "unitHint": "1:1 ratio",
+        "tags": ["Vegan", "Dairy-Free"],
+        "note": "Rich dairy-free swap for curries and baking."
+      }
+    ]
+  },
+  {
+    "target": "cornstarch",
+    "options": [
+      {
+        "substitute": "All-purpose flour",
+        "multiplier": 2.0,
+        "unitHint": "2x amount mixed into cold water",
+        "tags": ["Pantry Swap"],
+        "note": "Produces an opaque, hearty gravy or sauce."
+      },
+      {
+        "substitute": "Potato or tapioca starch",
+        "multiplier": 1.0,
+        "unitHint": "1:1 ratio",
+        "tags": ["Gluten-Free"],
+        "note": "Glossy clear thickening power."
+      }
+    ]
+  },
+  {
+    "target": "soy sauce",
+    "options": [
+      {
+        "substitute": "Tamari (gluten-free) or coconut aminos",
+        "multiplier": 1.0,
+        "unitHint": "1:1 for Tamari (coconut aminos is slightly sweeter)",
+        "tags": ["Gluten-Free"],
+        "note": "Preserves savory umami depth."
+      }
+    ]
+  },
+  {
+    "target": "garlic",
+    "options": [
+      {
+        "substitute": "Garlic powder",
+        "multiplier": 0.125,
+        "unitHint": "1/8 tsp garlic powder per fresh clove",
+        "tags": ["Pantry Swap"],
+        "note": "Disperses evenly in dry rubs and marinades."
+      }
+    ]
+  },
+  {
+    "target": "baking powder",
+    "options": [
+      {
+        "substitute": "Baking soda + cream of tartar",
+        "multiplier": 1.0,
+        "unitHint": "1/4 tsp baking soda + 1/2 tsp cream of tartar per 1 tsp",
+        "tags": ["Pantry Swap"],
+        "note": "Use right away once wet ingredients are added."
+      }
+    ]
+  },
+  {
+    "target": "lemon juice",
+    "options": [
+      {
+        "substitute": "Lime juice or white/apple cider vinegar",
+        "multiplier": 1.0,
+        "unitHint": "1:1 (use half amount if white vinegar)",
+        "tags": ["Pantry Swap"],
+        "note": "Provides clean acidity balance."
+      }
+    ]
+  },
+  {
+    "target": "breadcrumbs",
+    "options": [
+      {
+        "substitute": "Rolled oats or crushed almond flour",
+        "multiplier": 1.0,
+        "unitHint": "1:1 ratio",
+        "tags": ["Gluten-Free", "Pantry Swap"],
+        "note": "Works cleanly for meatballs, coatings, and gratins."
+      }
+    ]
+  },
+  {
+    "target": "tomato paste",
+    "options": [
+      {
+        "substitute": "Tomato sauce or passata (simmered longer)",
+        "multiplier": 3.0,
+        "unitHint": "3 tbsp sauce per 1 tbsp paste, reduce excess liquid",
+        "tags": ["Pantry Swap"],
+        "note": "Mild sweetness; simmer briefly to concentrate flavor."
+      }
+    ]
+  },
+  {
+    "target": "milk",
+    "options": [
+      {
+        "substitute": "Unsweetened oat, soy, or almond milk",
+        "multiplier": 1.0,
+        "unitHint": "1:1 ratio",
+        "tags": ["Vegan", "Dairy-Free"],
+        "note": "Soy and oat match dairy protein/fat best in batters."
+      }
+    ]
+  }
+]
