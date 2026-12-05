@@ -1,0 +1,16 @@
+# DayPulse External Data Sources & Attribution
+
+All network providers used by DayPulse are accessed purely for non-commercial university/personal desktop usage with a descriptive User-Agent (`DayPulse/1.0 (university project)`).
+
+## Weather, Air Quality & Geocoding — Open-Meteo
+- **Verified:** 2026-12-05
+- **Endpoints:**
+  - Forecast: `https://api.open-meteo.com/v1/forecast`
+    (`latitude`, `longitude`, `current=temperature_2m,weather_code,cloud_cover,precipitation,is_day`, `hourly=temperature_2m,precipitation_probability,uv_index,weather_code,cloud_cover`, `daily=sunrise,sunset`, `timezone=auto`, `forecast_days=2`)
+  - Air Quality: `https://air-quality-api.open-meteo.com/v1/air-quality`
+    (`latitude`, `longitude`, `hourly=pm2_5,us_aqi`, `timezone=auto`, `forecast_days=2`)
+  - Geocoding: `https://geocoding-api.open-meteo.com/v1/search`
+    (`name`, `count`, `language=en`, `format=json`)
+- **Terms & License:** Open-Meteo data outputs are licensed under **Creative Commons Attribution 4.0 International (CC BY 4.0)** (`https://open-meteo.com/en/terms`). Free public tier is restricted to non-commercial applications (personal, educational, and student projects).
+- **Attribution Required:** Credit Open-Meteo (`Weather data by Open-Meteo.com (CC BY 4.0)`) in Settings > About and the Daily Digest footer.
+- **Rate Limits (Free Public API):** 600 calls/minute, 5,000 calls/hour, 10,000 calls/day per IP; DayPulse caches weather for 15 minutes and air quality for 30 minutes to minimize requests.

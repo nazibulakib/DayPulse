@@ -14,6 +14,7 @@ import java.lang.reflect.Type;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 
@@ -30,6 +31,7 @@ public final class JsonStore {
                 .setPrettyPrinting()
                 .registerTypeAdapter(Instant.class, stringAdapter(Instant::toString, Instant::parse))
                 .registerTypeAdapter(LocalDate.class, stringAdapter(LocalDate::toString, LocalDate::parse))
+                .registerTypeAdapter(LocalDateTime.class, stringAdapter(LocalDateTime::toString, LocalDateTime::parse))
                 .registerTypeAdapter(LocalTime.class, stringAdapter(LocalTime::toString, LocalTime::parse))
                 .registerTypeAdapter(ZoneId.class, stringAdapter(ZoneId::getId, ZoneId::of))
                 .create();

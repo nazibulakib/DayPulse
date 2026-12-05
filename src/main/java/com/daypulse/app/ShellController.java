@@ -16,9 +16,10 @@ import com.daypulse.ui.Chip;
 import com.daypulse.ui.FloatingDock;
 import com.daypulse.ui.Icons;
 import com.daypulse.ui.MotionTokens;
-import com.daypulse.ui.PlaceholderSkyPane;
+import com.daypulse.ui.SkyRenderer;
 import com.daypulse.ui.Toast;
 import com.daypulse.util.TimeUtil;
+import com.daypulse.weather.SkyState;
 import javafx.animation.ParallelTransition;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
@@ -55,7 +56,7 @@ public class ShellController {
     private final Consumer<ThemeMode> themeApplier;
 
     private final StackPane root = new StackPane();
-    private final PlaceholderSkyPane skyPane = new PlaceholderSkyPane();
+    private final SkyRenderer skyPane = new SkyRenderer();
     private final BorderPane mainChrome = new BorderPane();
     private final StackPane workspaceViewport = new StackPane();
     private final Toast toast = new Toast();
@@ -276,6 +277,8 @@ public class ShellController {
                 event -> Platform.runLater(() -> syncFromSettings(event.settings())));
         context.getEventBus().subscribe(DayPulseEvent.DemoOverridesChanged.class,
                 event -> Platform.runLater(() -> syncFromDemoOverrides(event.overrides())));
+        context.getEventBus().subscribe(DayPulseEvent.WeatherUpdated.class,
+                event -> Platform.runLater(this::refreshSkyAndTheme));
         context.getEventBus().subscribe(DayPulseEvent.StreakUpdated.class,
                 event -> Platform.runLater(() -> syncStreakChip(event.streakState())));
     }
@@ -290,16 +293,26 @@ public class ShellController {
         digestOverlay.setCityName(city.name());
         skyPane.setReduceMotion(settings.reduceMotion());
         applyTextScale(settings.textScalePercent());
-        refreshTheme();
+        refreshSkyAndTheme();
     }
 
     private void syncFromDemoOverrides(DemoOverrides overrides) {
-        skyPane.setDemoOverrides(overrides);
         boolean offline = overrides.simulateOffline();
         statusChip.getStyleClass().removeAll("chip-mint", "chip-coral");
         statusChip.getStyleClass().add(offline ? "chip-coral" : "chip-mint");
         statusChip.setText(offline ? "Offline (sim)" : "Online");
         statusChip.setDotColor(Color.web(offline ? "#FF7A7A" : "#6EE7B7"));
+        refreshSkyAndTheme();
+    }
+
+    private void refreshSkyAndTheme() {
+        CityLocation city = context.getSettings().city();
+        ZonedDateTime cityNow = TimeUtil.nowInZone(context.getClock(), city.zoneId());
+        SkyState sky = SkyState.compute(
+                context.getLatestWeatherSnapshot(),
+                cityNow.toLocalTime(),
+                context.getDemoOverrides());
+        skyPane.setSkyState(sky);
         refreshTheme();
     }
 

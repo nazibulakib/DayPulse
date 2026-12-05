@@ -13,9 +13,17 @@ import com.daypulse.data.SecretsStore;
 import com.daypulse.data.Vault;
 import com.daypulse.net.HttpGateway;
 import com.daypulse.net.JdkHttpGateway;
+import com.daypulse.sound.MoodMapper;
+import com.daypulse.sound.WeatherMoodMapper;
 import com.daypulse.util.AppLogging;
 import com.daypulse.util.TimeUtil;
 import com.daypulse.util.VaultException;
+import com.daypulse.weather.CachedWeatherProvider;
+import com.daypulse.weather.CommuteAdvisor;
+import com.daypulse.weather.GeocodingService;
+import com.daypulse.weather.OpenMeteoWeatherProvider;
+import com.daypulse.weather.WeatherProvider;
+import com.daypulse.weather.WeatherSnapshot;
 
 import java.nio.file.Path;
 import java.time.Clock;
@@ -40,11 +48,16 @@ public final class AppContext {
     private final HttpGateway httpGateway;
     private final MotionSettings motionSettings;
     private final StreakTracker streakTracker;
+    private final WeatherProvider weatherProvider;
+    private final GeocodingService geocodingService;
+    private final CommuteAdvisor commuteAdvisor;
+    private final MoodMapper moodMapper;
 
     private Settings settings;
     private DemoOverrides demoOverrides = DemoOverrides.none();
     private LocalTime latestSunrise;
     private LocalTime latestSunset;
+    private WeatherSnapshot latestWeatherSnapshot;
 
     public AppContext(
             Clock clock,
@@ -69,6 +82,14 @@ public final class AppContext {
                 eventBus,
                 clock,
                 () -> this.settings.city().zoneId());
+
+        this.weatherProvider = new CachedWeatherProvider(
+                new OpenMeteoWeatherProvider(httpGateway, clock),
+                vault,
+                clock);
+        this.geocodingService = new GeocodingService(httpGateway);
+        this.commuteAdvisor = new CommuteAdvisor();
+        this.moodMapper = new WeatherMoodMapper();
 
         this.eventBus.subscribe(DayPulseEvent.WeatherUpdated.class, event -> {
             this.latestSunrise = event.sunrise();
@@ -121,6 +142,34 @@ public final class AppContext {
 
     public StreakTracker getStreakTracker() {
         return streakTracker;
+    }
+
+    public WeatherProvider getWeatherProvider() {
+        return weatherProvider;
+    }
+
+    public GeocodingService getGeocodingService() {
+        return geocodingService;
+    }
+
+    public CommuteAdvisor getCommuteAdvisor() {
+        return commuteAdvisor;
+    }
+
+    public MoodMapper getMoodMapper() {
+        return moodMapper;
+    }
+
+    public synchronized WeatherSnapshot getLatestWeatherSnapshot() {
+        return latestWeatherSnapshot;
+    }
+
+    public synchronized void setLatestWeatherSnapshot(WeatherSnapshot snapshot) {
+        this.latestWeatherSnapshot = snapshot;
+        if (snapshot != null) {
+            this.latestSunrise = snapshot.sunrise();
+            this.latestSunset = snapshot.sunset();
+        }
     }
 
     public synchronized Settings getSettings() {

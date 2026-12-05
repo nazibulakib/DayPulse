@@ -1,0 +1,269 @@
+package com.daypulse.ui;
+
+import com.daypulse.core.TemperatureUnit;
+import com.daypulse.core.ThemeMode;
+import com.daypulse.weather.AqiCategory;
+import com.daypulse.weather.HourlyPoint;
+import javafx.animation.KeyFrame;
+import javafx.animation.KeyValue;
+import javafx.animation.Timeline;
+import javafx.beans.property.DoubleProperty;
+import javafx.beans.property.SimpleDoubleProperty;
+import javafx.geometry.VPos;
+import javafx.scene.canvas.Canvas;
+import javafx.scene.canvas.GraphicsContext;
+import javafx.scene.layout.Pane;
+import javafx.scene.paint.Color;
+import javafx.scene.paint.CycleMethod;
+import javafx.scene.paint.LinearGradient;
+import javafx.scene.paint.Stop;
+import javafx.scene.text.Font;
+import javafx.scene.text.TextAlignment;
+import javafx.util.Duration;
+
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 24-hour weather strip chart Canvas plotting temperature curve,
+ * precipitation probability bars, and US AQI band with interactive hover inspection.
+ */
+public class StripChart extends Pane {
+
+    private static final DateTimeFormatter FMT_24H = DateTimeFormatter.ofPattern("HH");
+    private static final DateTimeFormatter FMT_12H = DateTimeFormatter.ofPattern("ha");
+
+    private final Canvas canvas = new Canvas();
+    private final DoubleProperty revealProgress = new SimpleDoubleProperty(1.0);
+
+    private List<HourlyPoint> points = List.of();
+    private TemperatureUnit unit = TemperatureUnit.CELSIUS;
+    private boolean use24Hour = false;
+    private ThemeMode themeMode = ThemeMode.DARK;
+    private int hoveredIndex = -1;
+    private Timeline revealTimeline;
+
+    public StripChart() {
+        setMinHeight(190);
+        setPrefHeight(205);
+        getChildren().add(canvas);
+        canvas.widthProperty().bind(widthProperty());
+        canvas.heightProperty().bind(heightProperty());
+
+        widthProperty().addListener((o, ov, nv) -> draw());
+        heightProperty().addListener((o, ov, nv) -> draw());
+        revealProgress.addListener((o, ov, nv) -> draw());
+
+        setOnMouseMoved(e -> updateHover(e.getX()));
+        setOnMouseExited(e -> {
+            hoveredIndex = -1;
+            draw();
+        });
+    }
+
+    public void setData(
+            List<HourlyPoint> points,
+            TemperatureUnit unit,
+            boolean use24Hour,
+            ThemeMode themeMode,
+            boolean reduceMotion) {
+        this.points = points != null ? points : List.of();
+        this.unit = unit != null ? unit : TemperatureUnit.CELSIUS;
+        this.use24Hour = use24Hour;
+        this.themeMode = themeMode != null ? themeMode : ThemeMode.DARK;
+        playReveal(reduceMotion);
+    }
+
+    public void setThemeMode(ThemeMode themeMode) {
+        this.themeMode = themeMode != null ? themeMode : ThemeMode.DARK;
+        draw();
+    }
+
+    private void playReveal(boolean reduceMotion) {
+        if (revealTimeline != null) {
+            revealTimeline.stop();
+        }
+        if (reduceMotion) {
+            revealProgress.set(1.0);
+            draw();
+            return;
+        }
+        revealProgress.set(0.0);
+        revealTimeline = new Timeline(
+                new KeyFrame(Duration.ZERO, new KeyValue(revealProgress, 0.0)),
+                new KeyFrame(MotionTokens.SLOW, new KeyValue(revealProgress, 1.0, MotionTokens.EASE_OUT))
+        );
+        revealTimeline.play();
+    }
+
+    private void updateHover(double mouseX) {
+        if (points.isEmpty() || getWidth() <= 0) {
+            return;
+        }
+        double left = 36.0;
+        double right = getWidth() - 18.0;
+        double plotW = Math.max(1.0, right - left);
+        double norm = (mouseX - left) / plotW;
+        int idx = (int) Math.round(norm * (points.size() - 1));
+        int clamped = Math.max(0, Math.min(points.size() - 1, idx));
+        if (clamped != hoveredIndex) {
+            hoveredIndex = clamped;
+            draw();
+        }
+    }
+
+    private void draw() {
+        double w = canvas.getWidth();
+        double h = canvas.getHeight();
+        if (w <= 20 || h <= 20) {
+            return;
+        }
+        GraphicsContext gc = canvas.getGraphicsContext2D();
+        gc.clearRect(0, 0, w, h);
+
+        if (points.isEmpty()) {
+            return;
+        }
+
+        boolean dark = themeMode == ThemeMode.DARK;
+        Color textColor = dark ? Color.web("#E8ECF4") : Color.web("#1B2233");
+        Color mutedColor = dark ? Color.web("#9AA4B8") : Color.web("#556075");
+        Color gridColor = dark ? Color.rgb(255, 255, 255, 0.08) : Color.rgb(27, 34, 51, 0.08);
+        Color tempColor = dark ? Color.web("#FFB86B") : Color.web("#C2610C");
+        Color rainColor = dark ? Color.rgb(124, 196, 255, 0.38) : Color.rgb(3, 105, 161, 0.32);
+
+        double padLeft = 36.0;
+        double padRight = 18.0;
+        double padTop = 26.0;
+        double aqiBarY = h - 34.0;
+        double plotBottom = aqiBarY - 8.0;
+        double plotW = w - padLeft - padRight;
+        double plotH = plotBottom - padTop;
+
+        double minT = points.stream().mapToDouble(p -> unit.formatValue(p.temperatureCelsius())).min().orElse(15.0);
+        double maxT = points.stream().mapToDouble(p -> unit.formatValue(p.temperatureCelsius())).max().orElse(30.0);
+        if (Math.abs(maxT - minT) < 2.0) {
+            minT -= 1.0;
+            maxT += 1.0;
+        }
+        double rangeT = maxT - minT;
+
+        gc.setStroke(gridColor);
+        gc.setLineWidth(1.0);
+        for (int g = 0; g <= 2; g++) {
+            double gy = padTop + (plotH * g / 2.0);
+            gc.strokeLine(padLeft, gy, w - padRight, gy);
+        }
+
+        gc.setFont(Font.font("Inter", 11));
+        gc.setFill(mutedColor);
+        gc.setTextAlign(TextAlignment.RIGHT);
+        gc.setTextBaseline(VPos.CENTER);
+        gc.fillText(Math.round(maxT) + "°", padLeft - 6, padTop + 4);
+        gc.fillText(Math.round(minT) + "°", padLeft - 6, plotBottom - 4);
+
+        int n = points.size();
+        double stepX = n > 1 ? plotW / (n - 1) : plotW;
+        double progress = revealProgress.get();
+
+        // Rain probability bars
+        double barW = Math.max(4.0, stepX * 0.48);
+        gc.setFill(rainColor);
+        for (int i = 0; i < n; i++) {
+            HourlyPoint p = points.get(i);
+            if (p.precipitationProbability() <= 0) {
+                continue;
+            }
+            double barH = (p.precipitationProbability() / 100.0) * (plotH * 0.55) * progress;
+            double bx = padLeft + i * stepX - barW / 2.0;
+            gc.fillRoundRect(bx, plotBottom - barH, barW, barH, 4, 4);
+        }
+
+        // AQI band strip
+        for (int i = 0; i < n; i++) {
+            HourlyPoint p = points.get(i);
+            AqiCategory cat = AqiCategory.fromUsAqi(p.usAqi());
+            gc.setFill(Color.web(cat.getColorHex(), 0.78));
+            double bx = padLeft + i * stepX - (stepX * 0.42);
+            double bw = Math.max(4.0, stepX * 0.84);
+            gc.fillRoundRect(bx, aqiBarY, bw, 7, 3, 3);
+        }
+
+        // Temperature gradient fill + line
+        double[] xs = new double[n];
+        double[] ys = new double[n];
+        for (int i = 0; i < n; i++) {
+            double val = unit.formatValue(points.get(i).temperatureCelsius());
+            double norm = (val - minT) / rangeT;
+            xs[i] = padLeft + i * stepX;
+            ys[i] = plotBottom - (norm * (plotH * 0.84) + plotH * 0.08);
+        }
+
+        int drawCount = Math.max(1, (int) Math.ceil(n * progress));
+        if (drawCount >= 2) {
+            gc.save();
+            gc.beginPath();
+            gc.moveTo(xs[0], plotBottom);
+            for (int i = 0; i < drawCount; i++) {
+                gc.lineTo(xs[i], ys[i]);
+            }
+            gc.lineTo(xs[drawCount - 1], plotBottom);
+            gc.closePath();
+            gc.setFill(new LinearGradient(
+                    0, padTop, 0, plotBottom, false, CycleMethod.NO_CYCLE,
+                    new Stop(0.0, Color.color(tempColor.getRed(), tempColor.getGreen(), tempColor.getBlue(), 0.24)),
+                    new Stop(1.0, Color.TRANSPARENT)));
+            gc.fill();
+            gc.restore();
+
+            gc.setStroke(tempColor);
+            gc.setLineWidth(2.4);
+            gc.beginPath();
+            gc.moveTo(xs[0], ys[0]);
+            for (int i = 1; i < drawCount; i++) {
+                gc.lineTo(xs[i], ys[i]);
+            }
+            gc.stroke();
+        }
+
+        // Hour ticks
+        gc.setFont(Font.font("Inter", 11));
+        gc.setFill(mutedColor);
+        gc.setTextAlign(TextAlignment.CENTER);
+        gc.setTextBaseline(VPos.TOP);
+        for (int i = 0; i < n; i += 3) {
+            String tick = points.get(i).localTime().format(use24Hour ? FMT_24H : FMT_12H).toLowerCase(Locale.ROOT);
+            gc.fillText(tick, xs[i], aqiBarY + 12);
+        }
+
+        // Hover marker & tooltip pill
+        if (hoveredIndex >= 0 && hoveredIndex < n) {
+            HourlyPoint hp = points.get(hoveredIndex);
+            double hx = xs[hoveredIndex];
+            double hy = ys[hoveredIndex];
+
+            gc.setStroke(dark ? Color.rgb(255, 255, 255, 0.35) : Color.rgb(27, 34, 51, 0.28));
+            gc.setLineWidth(1.0);
+            gc.strokeLine(hx, padTop, hx, plotBottom);
+
+            gc.setFill(tempColor);
+            gc.fillOval(hx - 4.5, hy - 4.5, 9, 9);
+
+            String info = String.format(Locale.ROOT, "%s  %.0f%s  •  Rain %d%%  •  AQI %d",
+                    hp.localTime().format(use24Hour ? DateTimeFormatter.ofPattern("HH:mm") : DateTimeFormatter.ofPattern("h a")),
+                    unit.formatValue(hp.temperatureCelsius()),
+                    unit.getSymbol(),
+                    hp.precipitationProbability(),
+                    hp.usAqi());
+            double pillW = 245;
+            double px = Math.max(padLeft, Math.min(w - padRight - pillW, hx - pillW / 2.0));
+            gc.setFill(dark ? Color.rgb(15, 22, 42, 0.92) : Color.rgb(255, 253, 248, 0.95));
+            gc.fillRoundRect(px, 2, pillW, 20, 10, 10);
+            gc.setFill(textColor);
+            gc.setTextAlign(TextAlignment.CENTER);
+            gc.setTextBaseline(VPos.CENTER);
+            gc.fillText(info, px + pillW / 2.0, 12);
+        }
+    }
+}

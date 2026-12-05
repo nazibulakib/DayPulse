@@ -15,6 +15,7 @@ public record DemoOverrides(
         CLEAR("Clear Sky"),
         CLOUDY("Cloudy"),
         RAIN("Rainy"),
+        HEAVY_RAIN("Heavy Rain"),
         STORM("Storm");
 
         private final String label;
@@ -33,7 +34,7 @@ public record DemoOverrides(
         LIVE("Live AQI", -1),
         GOOD("Good (25)", 25),
         MODERATE("Moderate (80)", 80),
-        UNHEALTHY("Unhealthy (145)", 145);
+        HIGH("High AQI (175)", 175);
 
         private final String label;
         private final int value;

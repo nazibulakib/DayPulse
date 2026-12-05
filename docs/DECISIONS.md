@@ -39,3 +39,15 @@
 10. **Meaningful Daily Streak Definition (`DailyRecord` & `StreakTracker`)**
     - A day counts toward the streak when at least one meaningful action is recorded (`viewedPulse`, `drinksLogged > 0`, `articlesRead > 0`, `focusSessionsCompleted > 0`, `recipesScaled > 0`, or `listeningSeconds >= 600`). Corrupt vault/cache files are quarantined into `~/.daypulse/quarantine/` instead of crashing startup.
 
+## Phase 2 — Morning Pulse
+
+11. **Dual-TTL Decorator (`CachedWeatherProvider`)**
+    - Open-Meteo Forecast (`forecast_days=2`) and Air Quality (`pm2_5`, `us_aqi`) are fetched separately and cached under distinct namespaces (`15 min` vs `30 min` TTL per spec), then joined by local hour into `WeatherSnapshot`. If offline, stale entries serve cleanly with `fromCache = true` and a `"Last updated"` indicator.
+
+12. **Contiguous 2-Hour Commute Scoring (`CommuteAdvisor`)**
+    - Scans sliding 2-hour contiguous windows (120 min, exceeding the 60 min minimum; 1-hour fallback if fewer than 2 hours exist) across the next 24 h, scoring lower US AQI, lower precipitation probability, configurable temperature comfort (`18–27 °C` default), UV <= `6.0`, and a daylight bonus.
+
+13. **Pooled-Particle Living Sky (`SkyRenderer`)**
+    - Stars (90), clouds (16), and raindrops (160) are pre-allocated once to eliminate per-frame allocations inside `AnimationTimer`, capping updates at 30 FPS when off Morning Pulse and pausing completely when minimized or under Reduce Motion.
+
+
