@@ -41,21 +41,24 @@ DayPulse runs cleanly with **zero API keys**. To enable optional on-demand Creat
 - **Settings (gear icon) -> Optional Jamendo Client ID**
 - `~/.daypulse/secrets.json` (`"jamendoClientId"`) or env var `DAYPULSE_JAMENDO_CLIENT_ID`
 
-## Packaging Notes (`jpackage`)
+## Packaging (`jpackage`)
 
-Package the JAR and runtime dependencies with Maven, then build a native bundle with JDK 21 `jpackage`:
+Run the included macOS packaging script (which builds `target/mods/` and bundles a native `DayPulse.app` via JDK `jpackage` using [daypulse-icon.png](file:///Users/nazibulislam/Documents/DayPulse/src/main/resources/images/icon/daypulse-icon.png)):
 
 ```bash
-mvn clean package dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=target/mods
-cp target/daypulse-0.1.0-SNAPSHOT.jar target/mods/
-
-jpackage \
-  --type app-image \
-  --name DayPulse \
-  --input target/mods \
-  --main-jar daypulse-0.1.0-SNAPSHOT.jar \
-  --main-class com.daypulse.app.Launcher \
-  --dest dist
+chmod +x scripts/package-macos.sh
+./scripts/package-macos.sh          # creates dist/DayPulse.app
+# ./scripts/package-macos.sh dmg    # optional installer image
 ```
+
+## Project Structure & Documentation
+
+- `src/main/java/com/daypulse/` — `app`, `core`, `module`, `weather`, `read`, `cook`, `vitality`, `sound`, `web`, `data`, `net`, `ui`, `util`
+- `src/main/resources/` — CSS themes (`dark.css`, `light.css`, `base.css`, `components.css`), fonts (`Inter`, `Source Serif 4`), audio chime, web templates, and static data catalogs
+- `screenshots/` — Presentation screenshots folder for lab submission
+- [Architecture & Sequence Diagrams](file:///Users/nazibulislam/Documents/DayPulse/docs/ARCHITECTURE.md)
+- [Examiner Viva Notes](file:///Users/nazibulislam/Documents/DayPulse/docs/VIVA_NOTES.md)
+- [Engineering Decisions](file:///Users/nazibulislam/Documents/DayPulse/docs/DECISIONS.md)
+- [Data Sources & Attribution](file:///Users/nazibulislam/Documents/DayPulse/docs/DATA_SOURCES.md)
 
 *(Data and cache directories reside exclusively under `~/.daypulse/`. Zero analytics or telemetry.)*

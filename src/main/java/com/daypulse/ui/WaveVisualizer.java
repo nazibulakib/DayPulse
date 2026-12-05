@@ -13,6 +13,13 @@ import javafx.scene.shape.StrokeLineCap;
  */
 public class WaveVisualizer extends Visualizer {
 
+    private static final Color SECONDARY_DARK = Color.web("#6EE7B7");
+    private static final Color SECONDARY_LIGHT = Color.web("#047857");
+
+    private LinearGradient cachedStroke;
+    private Color cachedAccent;
+    private ThemeMode cachedTheme;
+
     public WaveVisualizer() {
         super("Wave");
     }
@@ -31,11 +38,16 @@ public class WaveVisualizer extends Visualizer {
         double midY = height * 0.52;
         double amp = height * 0.36;
 
-        Color secondary = themeMode == ThemeMode.DARK ? Color.web("#6EE7B7") : Color.web("#047857");
-        gc.setStroke(new LinearGradient(
-                0, 0, 1, 0, true, CycleMethod.NO_CYCLE,
-                new Stop(0.0, accent),
-                new Stop(1.0, secondary)));
+        if (cachedStroke == null || cachedTheme != themeMode || !accent.equals(cachedAccent)) {
+            Color secondary = themeMode == ThemeMode.DARK ? SECONDARY_DARK : SECONDARY_LIGHT;
+            cachedStroke = new LinearGradient(
+                    0, 0, 1, 0, true, CycleMethod.NO_CYCLE,
+                    new Stop(0.0, accent),
+                    new Stop(1.0, secondary));
+            cachedAccent = accent;
+            cachedTheme = themeMode;
+        }
+        gc.setStroke(cachedStroke);
         gc.setLineWidth(2.6);
         gc.setLineCap(StrokeLineCap.ROUND);
 

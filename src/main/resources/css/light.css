@@ -11,7 +11,8 @@
 
     -dp-text: #1B2233;
     -dp-text-muted: #556075;
-    -dp-text-subtle: #788296;
+    -dp-text-subtle: #5D677B;
+    -dp-primary-btn-text: #FFFFFF;
 
     /* Tuned for WCAG AA contrast on warm paper */
     -dp-accent-amber: #B45309;

@@ -28,7 +28,10 @@ import com.daypulse.ui.MotionTokens;
 import com.daypulse.ui.Visualizer;
 import com.daypulse.ui.WaveVisualizer;
 import com.daypulse.util.MissingClientIdException;
+import com.daypulse.util.TimeUtil;
 import com.daypulse.util.VaultException;
+import com.daypulse.weather.SkyState;
+import com.daypulse.weather.WeatherSnapshot;
 import com.daypulse.web.HtmlEscape;
 import javafx.animation.AnimationTimer;
 import javafx.application.Platform;
@@ -118,6 +121,9 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
     private ProgressIndicator bufferingSpinner;
     private Label statusMessageLabel;
     private Button retryBtn;
+    private Button cityMoodBtn;
+    private MoodProfile latestCityMood;
+    private boolean moduleVisible = false;
 
     private Slider seekSlider;
     private Label elapsedLabel;
@@ -187,7 +193,15 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         this.engine = context.getPlayerEngine();
         this.engine.addObserver(this);
         this.context.getEventBus().subscribe(DayPulseEvent.SettingsChanged.class,
-                e -> Platform.runLater(this::refreshJamendoMode));
+                e -> Platform.runLater(() -> {
+                    refreshJamendoMode();
+                    refreshCityMoodBadge();
+                    syncVisualizerLoopState();
+                }));
+        this.context.getEventBus().subscribe(DayPulseEvent.WeatherUpdated.class,
+                e -> Platform.runLater(this::refreshCityMoodBadge));
+        this.context.getEventBus().subscribe(DayPulseEvent.DemoOverridesChanged.class,
+                e -> Platform.runLater(this::refreshCityMoodBadge));
         this.context.getEventBus().subscribe(DayPulseEvent.MoodSoundtrackRequested.class,
                 e -> Platform.runLater(() -> playMood(e.mood())));
     }
@@ -214,20 +228,20 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         syncPlayerUi(engine.getState(), engine.getCurrentTrack().orElse(null));
         syncProgressUi(engine.getPositionMillis(), engine.getDurationMillis());
         refreshQueueViews();
+        refreshCityMoodBadge();
         scanLocalLibraryAsync();
         return root;
     }
 
     @Override
     public void onShow() {
-        if (visualizerTimer != null) {
-            lastVisNanos = 0L;
-            visualizerTimer.start();
-        }
+        moduleVisible = true;
+        syncVisualizerLoopState();
         if (radioListView != null && radioListView.getItems().isEmpty()) {
             searchRadioAsync();
         }
         refreshJamendoMode();
+        refreshCityMoodBadge();
         refreshPlaylistsUi(null);
         refreshFavoritesUi();
         refreshQueueViews();
@@ -235,10 +249,48 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
 
     @Override
     public void onHide() {
+        moduleVisible = false;
         if (visualizerTimer != null) {
             visualizerTimer.stop();
         }
         cancelBackgroundTasks();
+    }
+
+    private void syncVisualizerLoopState() {
+        if (visualizerTimer == null) {
+            return;
+        }
+        if (moduleVisible && !context.getMotionSettings().isReduceMotion()) {
+            lastVisNanos = 0L;
+            visualizerTimer.start();
+        } else {
+            visualizerTimer.stop();
+            if (moduleVisible) {
+                drawVisualizerFrame();
+            }
+        }
+    }
+
+    private void refreshCityMoodBadge() {
+        if (cityMoodBtn == null) {
+            return;
+        }
+        Settings settings = context.getSettings();
+        WeatherSnapshot snap = context.getLatestWeatherSnapshot();
+        var cityNow = TimeUtil.nowInZone(context.getClock(), settings.city().zoneId()).toLocalTime();
+        SkyState sky = SkyState.compute(snap, cityNow, context.getDemoOverrides());
+        var cond = switch (context.getDemoOverrides().weatherCondition()) {
+            case CLEAR -> com.daypulse.weather.WeatherCondition.CLEAR;
+            case CLOUDY -> com.daypulse.weather.WeatherCondition.OVERCAST;
+            case RAIN -> com.daypulse.weather.WeatherCondition.RAIN;
+            case HEAVY_RAIN -> com.daypulse.weather.WeatherCondition.HEAVY_RAIN;
+            case STORM -> com.daypulse.weather.WeatherCondition.THUNDERSTORM;
+            case LIVE -> snap != null ? snap.currentCondition() : com.daypulse.weather.WeatherCondition.CLEAR;
+        };
+        latestCityMood = context.getMoodMapper().mapMood(cond, sky.phase());
+        cityMoodBtn.setText(settings.city().name() + ": " + latestCityMood.displayLabel());
+        cityMoodBtn.setAccessibleText("Play " + latestCityMood.displayLabel()
+                + " soundtrack for " + settings.city().name());
     }
 
     @Override
@@ -309,6 +361,7 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         HBox topBar = new HBox(8);
         topBar.setAlignment(Pos.CENTER_LEFT);
         Button visBtn = new Button("Visualizer: Bars");
+        visBtn.setAccessibleText("Switch audio visualizer style");
         visBtn.getStyleClass().addAll("chip-btn", "type-12");
         visBtn.setOnAction(e -> {
             activeVisualizerIndex = (activeVisualizerIndex + 1) % visualizers.size();
@@ -316,17 +369,28 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
             drawVisualizerFrame();
         });
 
+        cityMoodBtn = new Button("Mood: Chill");
+        cityMoodBtn.setAccessibleText("Play city weather mood soundtrack");
+        cityMoodBtn.getStyleClass().addAll("chip-btn", "chip-amber", "type-12");
+        cityMoodBtn.setTooltip(new Tooltip("Play soundtrack matched to active city weather & solar phase"));
+        cityMoodBtn.setOnAction(e -> {
+            if (latestCityMood != null) {
+                playMood(latestCityMood);
+            }
+        });
+
         Region topSpacer = new Region();
         HBox.setHgrow(topSpacer, Priority.ALWAYS);
 
         Button eqToggleBtn = new Button("10-Band EQ");
+        eqToggleBtn.setAccessibleText("Toggle 10-band graphic equalizer");
         eqToggleBtn.getStyleClass().addAll("chip-btn", "type-12");
         eqToggleBtn.setOnAction(e -> {
             boolean next = !eqPanel.isVisible();
             eqPanel.setVisible(next);
             eqPanel.setManaged(next);
         });
-        topBar.getChildren().addAll(visBtn, topSpacer, eqToggleBtn);
+        topBar.getChildren().addAll(visBtn, cityMoodBtn, topSpacer, eqToggleBtn);
 
         // Album art + visualizer stage
         artFallbackIcon = Icons.soundBars();
@@ -400,6 +464,7 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
 
         // Seek bar
         seekSlider = new Slider(0, 100, 0);
+        seekSlider.setAccessibleText("Playback seek position");
         seekSlider.setOnMousePressed(e -> userSeeking = true);
         seekSlider.setOnMouseReleased(e -> {
             userSeeking = false;
@@ -462,6 +527,7 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         });
 
         volumeSlider = new Slider(0, 1, engine.getVolume());
+        volumeSlider.setAccessibleText("Master volume");
         volumeSlider.setPrefWidth(120);
         volumeSlider.valueProperty().addListener((o, ov, nv) -> engine.setVolume(nv.doubleValue()));
 

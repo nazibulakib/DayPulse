@@ -24,13 +24,19 @@ import com.daypulse.ui.SkyRenderer;
 import com.daypulse.ui.Toast;
 import com.daypulse.util.TimeUtil;
 import com.daypulse.weather.SkyState;
+import javafx.animation.FadeTransition;
+import javafx.animation.Interpolator;
 import javafx.animation.ParallelTransition;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.SnapshotParameters;
 import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
+import javafx.scene.image.WritableImage;
+import javafx.util.Duration;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextInputControl;
@@ -85,6 +91,9 @@ public class ShellController {
     private DayPulseModule activeModule;
     private int activeIndex = -1;
     private ParallelTransition activeTransition;
+    private FadeTransition themeFadeTransition;
+    private boolean windowMinimized = false;
+    private boolean networkFallbackActive = false;
 
     public ShellController(
             AppContext context,
@@ -233,6 +242,7 @@ public class ShellController {
     }
 
     public void setWindowMinimized(boolean minimized) {
+        this.windowMinimized = minimized;
         if (minimized) {
             skyPane.stop();
             if (activeModule != null) {
@@ -400,7 +410,11 @@ public class ShellController {
         context.getEventBus().subscribe(DayPulseEvent.DemoOverridesChanged.class,
                 event -> Platform.runLater(() -> syncFromDemoOverrides(event.overrides())));
         context.getEventBus().subscribe(DayPulseEvent.WeatherUpdated.class,
-                event -> Platform.runLater(this::refreshSkyAndTheme));
+                event -> Platform.runLater(() -> {
+                    networkFallbackActive = event.fromCache();
+                    updateNetworkStatusChip();
+                    refreshSkyAndTheme();
+                }));
         context.getEventBus().subscribe(DayPulseEvent.StreakUpdated.class,
                 event -> Platform.runLater(() -> syncStreakChip(event.streakState())));
         context.getEventBus().subscribe(DayPulseEvent.MoodSoundtrackRequested.class, event -> {
@@ -433,17 +447,25 @@ public class ShellController {
         cityChip.setText(city.name());
         digestOverlay.setCityName(city.name());
         skyPane.setReduceMotion(settings.reduceMotion());
+        if (windowMinimized) {
+            skyPane.stop();
+        }
         applyTextScale(settings.textScalePercent());
         refreshSkyAndTheme();
     }
 
     private void syncFromDemoOverrides(DemoOverrides overrides) {
-        boolean offline = overrides.simulateOffline();
+        updateNetworkStatusChip();
+        refreshSkyAndTheme();
+    }
+
+    private void updateNetworkStatusChip() {
+        boolean simOffline = context.getDemoOverrides().simulateOffline();
+        boolean offline = simOffline || networkFallbackActive;
         statusChip.getStyleClass().removeAll("chip-mint", "chip-coral");
         statusChip.getStyleClass().add(offline ? "chip-coral" : "chip-mint");
-        statusChip.setText(offline ? "Offline (sim)" : "Online");
+        statusChip.setText(simOffline ? "Offline (sim)" : (networkFallbackActive ? "Offline (cached)" : "Online"));
         statusChip.setDotColor(Color.web(offline ? "#FF7A7A" : "#6EE7B7"));
-        refreshSkyAndTheme();
     }
 
     private void refreshSkyAndTheme() {
@@ -469,11 +491,55 @@ public class ShellController {
     private void refreshTheme() {
         ThemeMode nextMode = context.resolveActiveThemeMode();
         if (nextMode != activeThemeMode) {
+            boolean shouldCrossfade = activeThemeMode != null
+                    && !isReduceMotion()
+                    && !windowMinimized
+                    && root.getWidth() > 0
+                    && root.getHeight() > 0;
             activeThemeMode = nextMode;
-            themeApplier.accept(nextMode);
-            skyPane.setThemeMode(nextMode);
-            digestOverlay.setThemeMode(nextMode);
-            themeToggleButton.setGraphic(Icons.themeIcon(nextMode == ThemeMode.DARK));
+            if (shouldCrossfade) {
+                crossfadeTheme(nextMode);
+            } else {
+                applyThemeImmediate(nextMode);
+            }
+        }
+    }
+
+    private void applyThemeImmediate(ThemeMode nextMode) {
+        themeApplier.accept(nextMode);
+        skyPane.setThemeMode(nextMode);
+        digestOverlay.setThemeMode(nextMode);
+        themeToggleButton.setGraphic(Icons.themeIcon(nextMode == ThemeMode.DARK));
+    }
+
+    /**
+     * Smooth 1.5 s visual crossfade during automatic/manual theme changes unless Reduce Motion is active.
+     */
+    private void crossfadeTheme(ThemeMode nextMode) {
+        if (themeFadeTransition != null) {
+            themeFadeTransition.stop();
+            themeFadeTransition = null;
+        }
+        try {
+            WritableImage snapshot = root.snapshot(new SnapshotParameters(), null);
+            ImageView veil = new ImageView(snapshot);
+            veil.setMouseTransparent(true);
+            veil.setOpacity(1.0);
+            root.getChildren().add(veil);
+            applyThemeImmediate(nextMode);
+
+            FadeTransition fade = new FadeTransition(Duration.millis(1500), veil);
+            fade.setFromValue(1.0);
+            fade.setToValue(0.0);
+            fade.setInterpolator(Interpolator.EASE_BOTH);
+            fade.setOnFinished(e -> {
+                root.getChildren().remove(veil);
+                themeFadeTransition = null;
+            });
+            themeFadeTransition = fade;
+            fade.play();
+        } catch (Exception ex) {
+            applyThemeImmediate(nextMode);
         }
     }
 

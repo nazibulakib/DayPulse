@@ -125,6 +125,20 @@
     - `DayPulseEvent.MoodSoundtrackRequested` carries `boolean switchWorkspace`: Morning Pulse's mood chip (`true`) navigates to SoundPulse, while Vitality's Deep Focus sprint toggle (`false`) starts background focus tracks without pulling the user away from their timer.
     - `PlayerEngine` separates `sustainFactor` (for break lowering) from transient alert `duckFactor` (2.2 s chime ducking), publishing `ListeningLogged` heartbeats to `StreakTracker`.
 
+## Phase 9 — Polish, Performance, Accessibility & Production Readiness
+
+32. **WCAG AA Contrast Tokens & Full-Control Keyboard Focus Rings (`dark.css`, `light.css`, `base.css`, `components.css`)**
+    - Raised `-dp-text-subtle` contrast above 5.0:1 on both `#0B1020` (`#808BA6`) and `#F7F4EE` (`#5D677B`), and split `.dp-primary-btn` ink via `-dp-primary-btn-text` (`#0B1020` on `#FFB86B` dark amber, `#FFFFFF` on `#B45309` light amber for `> 5.0:1` contrast).
+    - Extended `:focused` ring styling to sliders, combo boxes, check boxes, text fields, list views, menu buttons, tab headers, and the keyboard-activatable `MiniPlayer`, paired with `setAccessibleText` labels across non-text controls.
+
+33. **Low-Allocation Canvas Loops & Minimize / Reduce-Motion Discipline (`SkyRenderer`, `Visualizer`, `FocusRingCanvas`, `ShellController`)**
+    - Replaced per-frame `Color.web` / `Color.rgb` / `Color.interpolate` / gradient / `Font` allocations in `SkyRenderer`, `BarsVisualizer`, `CircularVisualizer` (precomputed trig + 48-spoke palette LUT), `WaveVisualizer`, and `FocusRingCanvas` with static constants and dirty-checked cached paints.
+    - Guarded `ShellController.windowMinimized` so preference updates while iconified never restart background timers, stopped `SoundPulseModule`'s `AnimationTimer` whenever `Reduce Motion` is active, and added a 1.5 s snapshot fade crossfade (`crossfadeTheme`) on automatic or manual theme shifts (respecting `Reduce Motion`).
+
+34. **Unified City Propagation & Live Audio/Timeline Sync (`MorningPulseModule`, `CookShiftModule`, `VeriReadModule`, `SoundPulseModule`)**
+    - Wired `SettingsChanged` and `WeatherUpdated` across modules: changing home city now refreshes Morning Pulse forecasts (even before `loadedCity` finishes), updates `VitalityModule` sunrise/sunset daylight bands, aligns `CookShiftModule`'s Kitchen Timeline clock to the city timezone, refreshes `VeriReadModule`'s relative timestamps/loading indicator, and updates SoundPulse's clickable `"City Mood"` chip.
+    - Added macOS native bundle packaging (`scripts/package-macos.sh`) alongside complete Mermaid architecture diagrams (`docs/ARCHITECTURE.md`) and examiner defense notes (`docs/VIVA_NOTES.md`).
+
 
 
 

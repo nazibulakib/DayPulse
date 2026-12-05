@@ -92,6 +92,14 @@ public class MiniPlayer extends VBox {
                 onOpenSoundPulse.run();
             }
         });
+        setFocusTraversable(true);
+        setAccessibleText("Now playing mini-player. Press Enter to open SoundPulse.");
+        setOnKeyPressed(e -> {
+            if (e.getCode() == javafx.scene.input.KeyCode.ENTER) {
+                onOpenSoundPulse.run();
+                e.consume();
+            }
+        });
 
         progressBar.setMaxWidth(Double.MAX_VALUE);
         progressBar.setPrefHeight(3);

@@ -1,0 +1,268 @@
+# DayPulse Architecture Guide
+
+DayPulse follows a clean, layered desktop architecture structured around an OOP core engine (`com.daypulse.core`, `com.daypulse.data`, `com.daypulse.net`), domain service packages (`weather`, `read`, `cook`, `vitality`, `sound`, `web`), reusable JavaFX UI primitives (`ui`), and five workspace modules orchestrated by the Daily Rhythm Hub shell (`app`, `module`).
+
+**Strict Layer Boundary:** UI classes (`module`, `ui`, `app`) never execute raw HTTP calls, file writes, or direct `MediaPlayer` lifecycles. Every module calls typed domain services, which depend exclusively on interfaces injected via `AppContext`.
+
+---
+
+## Package Responsibilities
+
+| Package | Responsibility |
+|---|---|
+| `com.daypulse.app` | Composition root (`AppContext`), `DayPulseApp`, `Launcher`, `ShellController`, `ModuleRegistry` |
+| `com.daypulse.core` | `DayPulseModule` base class, `DigestContributor`, `AppEventBus`, `DayPulseEvent`, `Settings`, `StreakTracker`, `MotionSettings` |
+| `com.daypulse.module` | Five workspace UI modules + `DigestOverlay`, `SettingsOverlay`, `DevDemoPanel`, `OnboardingOverlay` |
+| `com.daypulse.weather` | `WeatherProvider` decorator chain, `OpenMeteoWeatherProvider`, `CachedWeatherProvider`, `CommuteAdvisor`, `SkyState` |
+| `com.daypulse.read` | `FeedService`, `ArticleExtractor`, `AnalysisAxis` hierarchy, `LanguageAnalyzer`, `WikipediaService`, `RsvpController` |
+| `com.daypulse.cook` | `RecipeSource`, `TheMealDbRecipeSource`, `RecipeScraper`, `IngredientParser`, `RecipeScaler`, `AirFryerConverter`, `IngredientSubstituter`, `NutritionService`, `TimelineScheduler`, `TimelineRunner` |
+| `com.daypulse.vitality` | `Beverage` hierarchy, `BeverageCatalog`, `CaffeineModel`, `SleepVerdict`, `FocusTimer` |
+| `com.daypulse.sound` | `MusicSource` hierarchy, `Track` hierarchy, `AudioBackend`, `PlayerEngine`, `PlaybackQueue`, `PlaylistStore`, `M3uCodec`, `Equalizer`, `SleepTimer`, `MoodMapper`, `ArtworkCache`, `ArtColorExtractor` |
+| `com.daypulse.web` | `DigestBuilder` (inline SVG + CSP HTML), `WebViewFactory` (JS off, external link guard), `HtmlEscape` |
+| `com.daypulse.data` | `Vault`, `AtomicFiles`, `CacheStore<T>`, `JsonStore`, `SecretsStore` |
+| `com.daypulse.net` | `HttpGateway` interface, `JdkHttpGateway` (timeouts, retries, 3 MB cap, http/https guard) |
+| `com.daypulse.ui` | Design-system components (`GlassPane`, `FloatingDock`, `MiniPlayer`, `Card`, `Chip`, `Skeleton`, `Toast`) and Canvas renderers |
+| `com.daypulse.util` | `AppLogging`, `Result<T>`, `TimeUtil`, typed domain exceptions (`NetworkUnavailableException`, `ParseFailedException`, `VaultException`, `MissingClientIdException`) |
+
+---
+
+## Class Diagram
+
+```mermaid
+classDiagram
+    class DigestContributor {
+        <<interface>>
+        +toDigestSection() DigestSection
+    }
+
+    class DayPulseModule {
+        <<abstract>>
+        -String id
+        -String title
+        -Node cachedView
+        +getView() Node
+        #buildView()* Node
+        +onShow() void
+        +onHide() void
+        +refresh() void
+    }
+
+    DayPulseModule ..|> DigestContributor
+    DayPulseModule <|-- MorningPulseModule
+    DayPulseModule <|-- VeriReadModule
+    DayPulseModule <|-- CookShiftModule
+    DayPulseModule <|-- VitalityModule
+    DayPulseModule <|-- SoundPulseModule
+
+    class ShellController {
+        -AppContext context
+        -ModuleRegistry registry
+        -SkyRenderer skyPane
+        -FloatingDock dock
+        -MiniPlayer miniPlayer
+        +selectModule(DayPulseModule) void
+        +setWindowMinimized(boolean) void
+    }
+    ShellController --> ModuleRegistry
+    ShellController --> AppContext
+
+    class WeatherProvider {
+        <<interface>>
+        +fetchWeather(CityLocation) WeatherSnapshot
+    }
+    WeatherProvider <|.. OpenMeteoWeatherProvider
+    WeatherProvider <|.. CachedWeatherProvider
+    CachedWeatherProvider o-- WeatherProvider
+    CachedWeatherProvider --> Vault
+
+    class HttpGateway {
+        <<interface>>
+        +get(String, Map, long) HttpResponseData
+    }
+    HttpGateway <|.. JdkHttpGateway
+
+    class AnalysisAxis {
+        <<abstract>>
+        +score(Article)* AxisResult
+    }
+    AnalysisAxis <|-- SensationalismAxis
+    AnalysisAxis <|-- EmotionalIntensityAxis
+    AnalysisAxis <|-- HeadlineBodyMismatchAxis
+    AnalysisAxis <|-- AttributionAxis
+    AnalysisAxis <|-- BalanceHedgingAxis
+    LanguageAnalyzer --> AnalysisAxis
+
+    class Beverage {
+        <<abstract>>
+        +getDefaultCaffeineMg() double
+    }
+    Beverage <|-- Tea
+    Beverage <|-- Espresso
+    Beverage <|-- IcedCoffee
+    Beverage <|-- EnergyDrink
+    Beverage <|-- CustomDrink
+
+    class RecipeSource {
+        <<interface>>
+        +search(String) List~Recipe~
+    }
+    RecipeSource <|.. TheMealDbRecipeSource
+    RecipeSource <|.. RecipeScraper
+
+    class MusicSource {
+        <<interface>>
+        +browse(String, String, String) List~Track~
+    }
+    MusicSource <|.. LocalLibrarySource
+    MusicSource <|.. RadioBrowserSource
+    MusicSource <|.. JamendoSource
+
+    class Track {
+        <<abstract>>
+        +isSeekable()* boolean
+        +isLiveStream()* boolean
+        +getDurationMillis()* long
+    }
+    Track <|-- LocalTrack
+    Track <|-- RemoteTrack
+    Track <|-- RadioStationTrack
+
+    class AudioBackend {
+        <<interface>>
+        +open(Track, Listener, ...) void
+        +play() void
+        +pause() void
+        +dispose() void
+    }
+    AudioBackend <|.. JavaFxAudioBackend
+    PlayerEngine --> AudioBackend
+    PlayerEngine --> PlaybackQueue
+
+    class Visualizer {
+        <<abstract>>
+        +render(...) void
+        #drawFrame(...)* void
+    }
+    Visualizer <|-- BarsVisualizer
+    Visualizer <|-- CircularVisualizer
+    Visualizer <|-- WaveVisualizer
+    SoundPulseModule --> PlayerEngine
+    SoundPulseModule --> Visualizer
+```
+
+---
+
+## Sequence Diagrams
+
+### 1. Module Lifecycle & Switching
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Dock as FloatingDock / Shortcut
+    participant Shell as ShellController
+    participant Prev as Previous DayPulseModule
+    participant Next as Incoming DayPulseModule
+    participant Sky as SkyRenderer
+
+    User->>Dock: Click icon or press Ctrl+1..5
+    Dock->>Shell: selectModule(nextModule)
+    Shell->>Prev: onHide() (pauses AnimationTimers, cancels tasks)
+    Shell->>Next: getView() (lazy buildView() once)
+    Shell->>Sky: setCalmMode(nextIndex != 0)
+    Shell->>Shell: updateMiniPlayer()
+    Shell->>Shell: MotionTokens.transitionWorkspace (crossfade + 24px slide or instant under Reduce Motion)
+    Shell->>Next: onShow() (starts active timers, renders state)
+```
+
+### 2. Weather Fetch -> Cache -> Multi-Module UI
+
+```mermaid
+sequenceDiagram
+    participant Mod as MorningPulseModule
+    participant Bg as Background Task
+    participant CacheProv as CachedWeatherProvider
+    participant Vault as Vault / CacheStore
+    participant Live as OpenMeteoWeatherProvider
+    participant Bus as AppEventBus
+    participant UI as SkyRenderer / Vitality / SoundPulse
+
+    Mod->>Mod: Show Skeleton loaders
+    Mod->>Bg: Start daemon Task for target CityLocation
+    Bg->>CacheProv: fetchWeather(city)
+    CacheProv->>Vault: Read forecast & AQI TTL cache
+    alt Fresh cache hit and online mode
+        Vault-->>CacheProv: WeatherSnapshot (fromCache=false)
+    else Cache miss or stale
+        CacheProv->>Live: fetchWeather(city)
+        alt Network succeeds
+            Live-->>CacheProv: WeatherSnapshot (fresh)
+            CacheProv->>Vault: atomic write JSON to cache
+        else NetworkUnavailableException or Simulate Offline
+            Vault-->>CacheProv: Stale WeatherSnapshot (fromCache=true)
+        end
+    end
+    Bg-->>Mod: Platform.runLater -> renderCurrentState() + StripChart + CommuteAdvisor
+    Mod->>Bus: publish(WeatherUpdated)
+    Bus-->>UI: Update SkyState, Auto Theme, Vitality daylight band, SoundPulse city mood chip
+```
+
+### 3. Track Playback, Disposal & Spectrum Rendering
+
+```mermaid
+sequenceDiagram
+    participant UI as SoundPulseModule
+    participant Eng as PlayerEngine
+    participant Back as JavaFxAudioBackend
+    participant MP as JavaFX MediaPlayer
+    participant Bus as AppEventBus
+    participant Mini as MiniPlayer
+
+    UI->>Eng: playTracks(list, idx)
+    Eng->>Back: open(track, callbacks, volume, muted, eq, 0)
+    Back->>Back: dispose() prior MediaPlayer first
+    Back->>MP: new MediaPlayer(Media) + applyEqualizer + AudioSpectrumListener
+    Back->>MP: play()
+    Eng->>Bus: publish(PlaybackStateChanged / TrackStarted)
+    Bus-->>Mini: Update pill artwork, title, play/pause state
+    loop Every ~50 ms (background audio thread)
+        MP-->>Back: spectrumDataUpdate(magnitudes[])
+        Back->>Back: Copy & normalize dB -> [0..1] off FX thread
+        Back->>Eng: Platform.runLater -> onSpectrum(normalized[])
+    end
+    loop 60 FPS while SoundPulse visible & !ReduceMotion
+        UI->>UI: visualizer.render(latestSpectrum)
+    end
+```
+
+### 4. Daily Digest Generation & Zero-Network Export
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant Shell as ShellController
+    participant Overlay as DigestOverlay
+    participant Reg as ModuleRegistry
+    participant Builder as DigestBuilder
+    participant WV as Sandboxed WebView
+    participant Host as System Browser
+
+    User->>Shell: Press Ctrl+D or click Digest button
+    Shell->>Overlay: toggle() -> show()
+    Overlay->>Overlay: Lazy WebViewFactory.createHardenedWebView(JS=false)
+    Overlay->>Reg: getModules()
+    loop For each DigestContributor
+        Reg-->>Overlay: toDigestSection()
+    end
+    Overlay->>Builder: buildHtml(city, date, theme, streak, metrics, sections, false)
+    Builder->>Builder: Escapes text, Jsoup Safelist sanitize, inlines CSS + print.css + inline SVG + CSP meta
+    Builder-->>Overlay: Complete standalone HTML5 string
+    Overlay->>WV: getEngine().loadContent(html)
+    alt User clicks external attribution link
+        WV->>Overlay: Intercept https:// navigation -> cancel internal load
+        Overlay->>Host: HostServices.showDocument(url)
+    else User clicks Export .html
+        Overlay->>Builder: buildHtml(..., forPrintOrExport=true)
+        Overlay->>Overlay: Atomic write standalone .html (zero network requests)
+    end
+```

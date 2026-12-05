@@ -32,6 +32,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.ProgressBar;
+import javafx.scene.control.ProgressIndicator;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Slider;
 import javafx.scene.control.Tab;
@@ -80,6 +81,7 @@ public class VeriReadModule extends DayPulseModule {
     private ComboBox<FeedSourceConfig> feedSelector;
     private TextField urlField;
     private Label feedStatusLabel;
+    private ProgressIndicator feedLoadingSpinner;
     private ListView<HeadlineItem> headlinesListView;
 
     private Label articleTitleLabel;
@@ -123,6 +125,14 @@ public class VeriReadModule extends DayPulseModule {
                 "Distraction-free articles, language signals, and RSVP reader",
                 "chip-blue");
         this.context = context;
+        this.context.getEventBus().subscribe(DayPulseEvent.SettingsChanged.class,
+                e -> Platform.runLater(() -> {
+                    renderLanguageSignals();
+                    if (headlinesListView != null) {
+                        headlinesListView.refresh();
+                    }
+                    syncRsvpUi();
+                }));
     }
 
     @Override
@@ -256,6 +266,15 @@ public class VeriReadModule extends DayPulseModule {
         feedStatusLabel.getStyleClass().addAll("type-12", "text-muted");
         feedStatusLabel.setWrapText(true);
 
+        feedLoadingSpinner = new ProgressIndicator();
+        feedLoadingSpinner.setMaxSize(16, 16);
+        feedLoadingSpinner.setVisible(false);
+        feedLoadingSpinner.setManaged(false);
+        feedLoadingSpinner.setAccessibleText("Loading feed or article");
+
+        HBox feedStatusRow = new HBox(8, feedLoadingSpinner, feedStatusLabel);
+        feedStatusRow.setAlignment(Pos.CENTER_LEFT);
+
         headlinesListView = new ListView<>();
         headlinesListView.setPrefHeight(480);
         VBox.setVgrow(headlinesListView, Priority.ALWAYS);
@@ -287,7 +306,7 @@ public class VeriReadModule extends DayPulseModule {
             }
         });
 
-        card.getChildren().addAll(head, feedStatusLabel, headlinesListView);
+        card.getChildren().addAll(head, feedStatusRow, headlinesListView);
         return card;
     }
 
@@ -505,6 +524,7 @@ public class VeriReadModule extends DayPulseModule {
                 : List.of(chosen);
 
         feedStatusLabel.setText("Loading RSS headlines...");
+        setFeedLoading(true);
         Task<List<HeadlineItem>> task = new Task<>() {
             @Override
             protected List<HeadlineItem> call() {
@@ -528,12 +548,28 @@ public class VeriReadModule extends DayPulseModule {
             if (task != activeFeedTask) {
                 return;
             }
+            setFeedLoading(false);
             List<HeadlineItem> items = task.getValue();
             headlinesListView.setItems(FXCollections.observableArrayList(items));
+            String nowTag = TimeUtil.formatTime(
+                    TimeUtil.nowInZone(context.getClock(), context.getSettings().city().zoneId()).toLocalTime(),
+                    context.getSettings().timeFormat().is24Hour());
             if (items.isEmpty()) {
                 feedStatusLabel.setText("Feeds unavailable offline — use Offline Sample or paste a cached URL.");
             } else {
-                feedStatusLabel.setText("Loaded " + items.size() + " headlines from " + toFetch.size() + " feed(s).");
+                feedStatusLabel.setText("Loaded " + items.size() + " headlines (" + toFetch.size()
+                        + " feed(s)) · Updated " + nowTag + ".");
+            }
+        });
+        task.setOnCancelled(e -> {
+            if (task == activeFeedTask) {
+                setFeedLoading(false);
+            }
+        });
+        task.setOnFailed(e -> {
+            if (task == activeFeedTask) {
+                setFeedLoading(false);
+                feedStatusLabel.setText("Feeds unavailable offline — use Offline Sample or paste a cached URL.");
             }
         });
         startDaemon(task, "daypulse-rss-feeds");
@@ -548,6 +584,7 @@ public class VeriReadModule extends DayPulseModule {
             activeArticleTask.cancel(true);
         }
         feedStatusLabel.setText("Extracting clean article prose...");
+        setFeedLoading(true);
         Task<Article> task = new Task<>() {
             @Override
             protected Article call() throws Exception {
@@ -557,12 +594,19 @@ public class VeriReadModule extends DayPulseModule {
         activeArticleTask = task;
         task.setOnSucceeded(e -> {
             if (task == activeArticleTask) {
+                setFeedLoading(false);
                 displayArticle(task.getValue(), true);
                 feedStatusLabel.setText("Loaded '" + task.getValue().title() + "' (" + task.getValue().wordCount() + " words).");
             }
         });
+        task.setOnCancelled(e -> {
+            if (task == activeArticleTask) {
+                setFeedLoading(false);
+            }
+        });
         task.setOnFailed(e -> {
             if (task == activeArticleTask) {
+                setFeedLoading(false);
                 Throwable ex = task.getException();
                 feedStatusLabel.setText(ex != null && ex.getMessage() != null
                         ? ex.getMessage()
@@ -891,7 +935,15 @@ public class VeriReadModule extends DayPulseModule {
         displayArticle(sample, false);
     }
 
+    private void setFeedLoading(boolean loading) {
+        if (feedLoadingSpinner != null) {
+            feedLoadingSpinner.setVisible(loading);
+            feedLoadingSpinner.setManaged(loading);
+        }
+    }
+
     private void cancelTasks() {
+        setFeedLoading(false);
         if (activeFeedTask != null) {
             activeFeedTask.cancel(true);
         }

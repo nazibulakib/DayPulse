@@ -1,6 +1,6 @@
 /* DayPulse Design System Components */
 
-/* Fake glass surface: translucent gradient + 1px light border + soft shadow */
+/* Simulated glass surface: translucent gradient + 1px light border + soft shadow */
 .glass-pane {
     -fx-background-color: linear-gradient(to bottom, -dp-glass-top, -dp-glass-bottom);
     -fx-background-radius: 20px;
@@ -279,7 +279,7 @@
 
 .dp-primary-btn {
     -fx-background-color: -dp-accent-amber;
-    -fx-text-fill: #0B1020;
+    -fx-text-fill: -dp-primary-btn-text;
     -fx-font-weight: bold;
     -fx-background-radius: 999px;
     -fx-padding: 9px 20px;

@@ -12,6 +12,15 @@ import javafx.scene.paint.Stop;
  */
 public class BarsVisualizer extends Visualizer {
 
+    private static final Color SECONDARY_DARK = Color.web("#7CC4FF");
+    private static final Color SECONDARY_LIGHT = Color.web("#0369A1");
+
+    private LinearGradient cachedGradient;
+    private Color cachedAccent;
+    private ThemeMode cachedTheme;
+    private double cachedBaseline = -1.0;
+    private double cachedMaxH = -1.0;
+
     public BarsVisualizer() {
         super("Bars");
     }
@@ -32,12 +41,22 @@ public class BarsVisualizer extends Visualizer {
         double maxH = height * 0.78;
         double baseline = height * 0.90;
 
-        Color secondary = themeMode == ThemeMode.DARK ? Color.web("#7CC4FF") : Color.web("#0369A1");
-        LinearGradient fill = new LinearGradient(
-                0, baseline - maxH, 0, baseline, false, CycleMethod.NO_CYCLE,
-                new Stop(0.0, secondary),
-                new Stop(1.0, accent));
-        gc.setFill(fill);
+        if (cachedGradient == null
+                || cachedTheme != themeMode
+                || !accent.equals(cachedAccent)
+                || Math.abs(baseline - cachedBaseline) > 0.5
+                || Math.abs(maxH - cachedMaxH) > 0.5) {
+            Color secondary = themeMode == ThemeMode.DARK ? SECONDARY_DARK : SECONDARY_LIGHT;
+            cachedGradient = new LinearGradient(
+                    0, baseline - maxH, 0, baseline, false, CycleMethod.NO_CYCLE,
+                    new Stop(0.0, secondary),
+                    new Stop(1.0, accent));
+            cachedAccent = accent;
+            cachedTheme = themeMode;
+            cachedBaseline = baseline;
+            cachedMaxH = maxH;
+        }
+        gc.setFill(cachedGradient);
 
         for (int i = 0; i < barCount; i++) {
             float mag = bands[Math.min(bands.length - 1, i * 2)];

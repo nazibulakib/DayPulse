@@ -300,6 +300,7 @@ public class VitalityModule extends DayPulseModule {
         header.getChildren().addAll(title, spacer, daylightAnchorLabel);
 
         sleepThresholdSlider = new Slider(25, 100, CaffeineModel.DEFAULT_SLEEP_THRESHOLD_MG);
+        sleepThresholdSlider.setAccessibleText("Bedtime sleep threshold in milligrams");
         sleepThresholdSlider.setPrefWidth(140);
         sleepThresholdValueLabel = new Label("50 mg threshold");
         sleepThresholdValueLabel.getStyleClass().addAll("type-12", "text-muted");

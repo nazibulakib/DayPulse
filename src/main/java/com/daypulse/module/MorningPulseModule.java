@@ -273,6 +273,7 @@ public class MorningPulseModule extends DayPulseModule {
     private HBox buildToolbar() {
         citySearchField = new TextField();
         citySearchField.setPromptText("Search any city (e.g. Dhaka, Tokyo, London)...");
+        citySearchField.setAccessibleText("Search city");
         citySearchField.setPrefWidth(320);
         citySearchField.getStyleClass().add("dp-field");
         citySearchField.textProperty().addListener((obs, oldVal, newVal) -> {
@@ -297,6 +298,7 @@ public class MorningPulseModule extends DayPulseModule {
         updatedLabel.getStyleClass().addAll("type-12", "text-muted");
 
         Button refreshBtn = new Button("Refresh");
+        refreshBtn.setAccessibleText("Refresh weather forecast");
         refreshBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
         refreshBtn.setOnAction(e -> refresh());
         MotionTokens.installPressScale(refreshBtn, () -> context.getMotionSettings().isReduceMotion());
@@ -526,7 +528,7 @@ public class MorningPulseModule extends DayPulseModule {
             context.getEventBus().publish(new DayPulseEvent.PulseViewed(
                     context.getClock().instant(), updated.city().name()));
         }
-        if (loadedCity != null && !updated.city().equals(loadedCity)) {
+        if (!updated.city().equals(loadedCity)) {
             refresh();
         } else {
             renderCurrentState();

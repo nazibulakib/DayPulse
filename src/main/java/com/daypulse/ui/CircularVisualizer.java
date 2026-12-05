@@ -10,6 +10,25 @@ import javafx.scene.shape.StrokeLineCap;
  */
 public class CircularVisualizer extends Visualizer {
 
+    private static final int SPOKES = 48;
+    private static final Color SECONDARY_DARK = Color.web("#A78BFA");
+    private static final Color SECONDARY_LIGHT = Color.web("#6D28D9");
+
+    private final Color[] spokePalette = new Color[SPOKES];
+    private final double[] cosLut = precomputeTrig(true);
+    private final double[] sinLut = precomputeTrig(false);
+    private Color cachedAccent;
+    private ThemeMode cachedTheme;
+
+    private static double[] precomputeTrig(boolean cos) {
+        double[] out = new double[SPOKES];
+        for (int i = 0; i < SPOKES; i++) {
+            double angle = (i / (double) SPOKES) * Math.PI * 2.0 - Math.PI / 2.0;
+            out[i] = cos ? Math.cos(angle) : Math.sin(angle);
+        }
+        return out;
+    }
+
     public CircularVisualizer() {
         super("Circular");
     }
@@ -26,22 +45,29 @@ public class CircularVisualizer extends Visualizer {
         double cy = height / 2.0;
         double baseR = Math.min(width, height) * 0.34;
         double maxLen = Math.min(width, height) * 0.14;
-        int spokes = 48;
 
-        Color secondary = themeMode == ThemeMode.DARK ? Color.web("#A78BFA") : Color.web("#6D28D9");
+        if (cachedTheme != themeMode || !accent.equals(cachedAccent)) {
+            Color secondary = themeMode == ThemeMode.DARK ? SECONDARY_DARK : SECONDARY_LIGHT;
+            for (int i = 0; i < SPOKES; i++) {
+                spokePalette[i] = accent.interpolate(secondary, i / (double) SPOKES);
+            }
+            cachedAccent = accent;
+            cachedTheme = themeMode;
+        }
         gc.setLineCap(StrokeLineCap.ROUND);
         gc.setLineWidth(3.0);
 
-        for (int i = 0; i < spokes; i++) {
-            float mag = bands[(i * bands.length) / spokes];
-            double angle = (i / (double) spokes) * Math.PI * 2.0 - Math.PI / 2.0;
+        for (int i = 0; i < SPOKES; i++) {
+            float mag = bands[(i * bands.length) / SPOKES];
             double len = 4.0 + mag * maxLen;
-            double x1 = cx + Math.cos(angle) * baseR;
-            double y1 = cy + Math.sin(angle) * baseR;
-            double x2 = cx + Math.cos(angle) * (baseR + len);
-            double y2 = cy + Math.sin(angle) * (baseR + len);
-            gc.setStroke(accent.interpolate(secondary, i / (double) spokes));
-            gc.strokeLine(x1, y1, x2, y2);
+            double cosA = cosLut[i];
+            double sinA = sinLut[i];
+            gc.setStroke(spokePalette[i]);
+            gc.strokeLine(
+                    cx + cosA * baseR,
+                    cy + sinA * baseR,
+                    cx + cosA * (baseR + len),
+                    cy + sinA * (baseR + len));
         }
     }
 }

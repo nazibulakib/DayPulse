@@ -21,6 +21,19 @@ import javafx.scene.text.TextAlignment;
  */
 public class FocusRingCanvas extends StackPane {
 
+    private static final Color BREAK_DARK = Color.web("#6EE7B7");
+    private static final Color BREAK_LIGHT = Color.web("#047857");
+    private static final Color FOCUS_DARK = Color.web("#A78BFA");
+    private static final Color FOCUS_LIGHT = Color.web("#6D28D9");
+    private static final Color TRACK_DARK = Color.rgb(255, 255, 255, 0.11);
+    private static final Color TRACK_LIGHT = Color.rgb(27, 34, 51, 0.10);
+    private static final Color TEXT_DARK = Color.web("#E8ECF4");
+    private static final Color TEXT_LIGHT = Color.web("#1B2233");
+    private static final Color MUTED_DARK = Color.web("#9AA4B8");
+    private static final Color MUTED_LIGHT = Color.web("#556075");
+    private static final Font TIME_FONT = Font.font("Source Serif 4", 34);
+    private static final Font PHASE_FONT = Font.font("Inter", 12);
+
     private final Canvas canvas = new Canvas(216, 216);
 
     private double progress = 0.0;
@@ -96,11 +109,11 @@ public class FocusRingCanvas extends StackPane {
 
         boolean dark = themeMode == ThemeMode.DARK;
         Color ringAccent = phase.isBreak()
-                ? (dark ? Color.web("#6EE7B7") : Color.web("#047857"))
-                : (dark ? Color.web("#A78BFA") : Color.web("#6D28D9"));
-        Color trackColor = dark ? Color.rgb(255, 255, 255, 0.11) : Color.rgb(27, 34, 51, 0.10);
-        Color textColor = dark ? Color.web("#E8ECF4") : Color.web("#1B2233");
-        Color mutedColor = dark ? Color.web("#9AA4B8") : Color.web("#556075");
+                ? (dark ? BREAK_DARK : BREAK_LIGHT)
+                : (dark ? FOCUS_DARK : FOCUS_LIGHT);
+        Color trackColor = dark ? TRACK_DARK : TRACK_LIGHT;
+        Color textColor = dark ? TEXT_DARK : TEXT_LIGHT;
+        Color mutedColor = dark ? MUTED_DARK : MUTED_LIGHT;
 
         double breath = reduceMotion ? 0.5 : (0.5 + 0.5 * Math.sin(breathPhase));
         double haloRadius = 88.0 + (running && !reduceMotion ? breath * 14.0 : 4.0);
@@ -131,13 +144,13 @@ public class FocusRingCanvas extends StackPane {
         }
 
         gc.setFill(textColor);
-        gc.setFont(Font.font("Source Serif 4", 34));
+        gc.setFont(TIME_FONT);
         gc.setTextAlign(TextAlignment.CENTER);
         gc.setTextBaseline(VPos.CENTER);
         gc.fillText(timeText, cx, cy - 8);
 
         gc.setFill(mutedColor);
-        gc.setFont(Font.font("Inter", 12));
+        gc.setFont(PHASE_FONT);
         gc.fillText(phase.getLabel(), cx, cy + 24);
     }
 }

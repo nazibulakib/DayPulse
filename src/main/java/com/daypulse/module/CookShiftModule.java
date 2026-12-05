@@ -19,6 +19,7 @@ import com.daypulse.ui.Chip;
 import com.daypulse.ui.Icons;
 import com.daypulse.ui.MotionTokens;
 import com.daypulse.ui.TimelineCanvas;
+import com.daypulse.util.TimeUtil;
 import com.daypulse.web.HtmlEscape;
 import javafx.animation.AnimationTimer;
 import javafx.application.Platform;
@@ -130,7 +131,19 @@ public class CookShiftModule extends DayPulseModule {
                 "chip-mint");
         this.context = context;
         this.timelineRunner = new TimelineRunner(context.getClock());
+        this.timelineStartClock = TimeUtil.nowInZone(
+                context.getClock(), context.getSettings().city().zoneId()).toLocalTime();
         initChimeQuietly();
+        this.context.getEventBus().subscribe(DayPulseEvent.SettingsChanged.class,
+                e -> Platform.runLater(() -> {
+                    if (!timelineRunner.isRunning() && timelineRunner.currentElapsedSeconds() == 0) {
+                        timelineStartClock = TimeUtil.nowInZone(
+                                context.getClock(), e.settings().city().zoneId()).toLocalTime();
+                    }
+                    if (timelineStatusLabel != null) {
+                        updateTimelineUi();
+                    }
+                }));
     }
 
     @Override
@@ -820,7 +833,8 @@ public class CookShiftModule extends DayPulseModule {
         }
         TimelineScheduler.KitchenTimelinePlan plan = TimelineScheduler.buildSynchronizedPlan(timelineDishes);
         timelineRunner.setPlan(plan);
-        timelineStartClock = LocalTime.now();
+        timelineStartClock = TimeUtil.nowInZone(
+                context.getClock(), context.getSettings().city().zoneId()).toLocalTime();
         lastTickSecMark = -1L;
 
         if (plan.busyMoments().isEmpty()) {
@@ -844,7 +858,8 @@ public class CookShiftModule extends DayPulseModule {
             timelineStartBtn.setText("Resume Timeline");
         } else {
             if (timelineRunner.currentElapsedSeconds() == 0) {
-                timelineStartClock = LocalTime.now();
+                timelineStartClock = TimeUtil.nowInZone(
+                        context.getClock(), context.getSettings().city().zoneId()).toLocalTime();
             }
             timelineRunner.startOrResume();
             timelineStartBtn.setText("Pause");
