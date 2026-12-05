@@ -50,4 +50,14 @@
 13. **Pooled-Particle Living Sky (`SkyRenderer`)**
     - Stars (90), clouds (16), and raindrops (160) are pre-allocated once to eliminate per-frame allocations inside `AnimationTimer`, capping updates at 30 FPS when off Morning Pulse and pausing completely when minimized or under Reduce Motion.
 
+## Phase 3 — Vitality & Focus
+
+14. **Caffeine Pharmacokinetics Simplification (`CaffeineModel`)**
+    - Uses instant absorption at `consumedAt` with configurable half-life (`3.0–8.0 h`, default `5.0 h`): `C(t) = sum(dose * 0.5^((t - t_dose)/halfLife))`. Early-morning bedtimes before `06:00` roll onto the next calendar day so late sleepers see accurate bedtime projections.
+    - `SleepVerdict` grades bedtime levels as `GREAT` (`<= 60%` of sleep threshold), `OK` (`<= 100%`), or `RISKY` (`> 100%`, default `50 mg` threshold).
+
+15. **Polymorphic Beverage Catalog (`Beverage` & `BeverageCatalog`)**
+    - Seeds `~/.daypulse/beverages.json` from bundled `resources/data/beverages.json` so users can customize defaults while the code operates polymorphically over `Tea`, `Espresso`, `IcedCoffee`, `EnergyDrink`, and `CustomDrink`.
+
+
 

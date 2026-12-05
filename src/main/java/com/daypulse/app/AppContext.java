@@ -18,6 +18,8 @@ import com.daypulse.sound.WeatherMoodMapper;
 import com.daypulse.util.AppLogging;
 import com.daypulse.util.TimeUtil;
 import com.daypulse.util.VaultException;
+import com.daypulse.vitality.BeverageCatalog;
+import com.daypulse.vitality.CaffeineModel;
 import com.daypulse.weather.CachedWeatherProvider;
 import com.daypulse.weather.CommuteAdvisor;
 import com.daypulse.weather.GeocodingService;
@@ -52,6 +54,8 @@ public final class AppContext {
     private final GeocodingService geocodingService;
     private final CommuteAdvisor commuteAdvisor;
     private final MoodMapper moodMapper;
+    private final CaffeineModel caffeineModel;
+    private final BeverageCatalog beverageCatalog;
 
     private Settings settings;
     private DemoOverrides demoOverrides = DemoOverrides.none();
@@ -90,6 +94,8 @@ public final class AppContext {
         this.geocodingService = new GeocodingService(httpGateway);
         this.commuteAdvisor = new CommuteAdvisor();
         this.moodMapper = new WeatherMoodMapper();
+        this.caffeineModel = new CaffeineModel();
+        this.beverageCatalog = new BeverageCatalog(vault.getRoot());
 
         this.eventBus.subscribe(DayPulseEvent.WeatherUpdated.class, event -> {
             this.latestSunrise = event.sunrise();
@@ -158,6 +164,22 @@ public final class AppContext {
 
     public MoodMapper getMoodMapper() {
         return moodMapper;
+    }
+
+    public CaffeineModel getCaffeineModel() {
+        return caffeineModel;
+    }
+
+    public BeverageCatalog getBeverageCatalog() {
+        return beverageCatalog;
+    }
+
+    public synchronized LocalTime getLatestSunrise() {
+        return latestSunrise;
+    }
+
+    public synchronized LocalTime getLatestSunset() {
+        return latestSunset;
     }
 
     public synchronized WeatherSnapshot getLatestWeatherSnapshot() {

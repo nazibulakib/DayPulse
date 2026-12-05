@@ -4,6 +4,8 @@ import com.daypulse.core.DailyRecord;
 import com.daypulse.core.Settings;
 import com.daypulse.core.StreakState;
 import com.daypulse.util.VaultException;
+import com.daypulse.vitality.DrinkLog;
+import com.google.gson.reflect.TypeToken;
 
 import java.io.IOException;
 import java.lang.reflect.Type;
@@ -11,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
 
@@ -95,6 +98,18 @@ public class Vault {
     public void saveDailyRecord(DailyRecord record) throws VaultException {
         Path file = dailyDir.resolve(record.date().toString() + ".json");
         jsonStore.write(file, record);
+    }
+
+    public List<DrinkLog> loadDrinkLogs(LocalDate date) {
+        Path file = dailyDir.resolve("drinks-" + date + ".json");
+        Type listType = TypeToken.getParameterized(List.class, DrinkLog.class).getType();
+        List<DrinkLog> loaded = readOrDefault(file, listType, List.of());
+        return loaded != null ? List.copyOf(loaded) : List.of();
+    }
+
+    public void saveDrinkLogs(LocalDate date, List<DrinkLog> logs) throws VaultException {
+        Path file = dailyDir.resolve("drinks-" + date + ".json");
+        jsonStore.write(file, logs != null ? logs : List.of());
     }
 
     /**

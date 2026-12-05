@@ -28,7 +28,9 @@ class DesignResourcesTest {
             "/fonts/SourceSerif4-Bold.ttf",
             "/fonts/SourceSerif4-OFL.txt",
             "/images/icon/daypulse-icon.png",
-            "/images/icon/daypulse-icon.svg"
+            "/images/icon/daypulse-icon.svg",
+            "/data/beverages.json",
+            "/audio/chime.wav"
     );
 
     @Test
