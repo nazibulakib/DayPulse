@@ -30,6 +30,7 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.image.Image;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextInputControl;
@@ -349,20 +350,44 @@ public class ShellController {
                     Platform.runLater(() -> toast.show(message, isReduceMotion()));
                 }
             }
+
+            @Override
+            public void onArtworkChanged(Track track, Object embeddedImage) {
+                if (embeddedImage instanceof Image img) {
+                    Platform.runLater(() -> miniPlayer.setArtwork(track, img));
+                }
+            }
         });
         updateMiniPlayer();
     }
 
+    private String lastMiniArtTrackId = "";
+
     private void updateMiniPlayer() {
         PlayerEngine engine = context.getPlayerEngine();
         boolean onSoundPulse = activeModule != null && "soundpulse".equals(activeModule.getId());
+        Track track = engine.getCurrentTrack().orElse(null);
         miniPlayer.update(
                 engine.getState(),
-                engine.getCurrentTrack().orElse(null),
+                track,
                 engine.getPositionMillis(),
                 engine.getDurationMillis(),
                 onSoundPulse,
                 isReduceMotion());
+        if (track != null && !track.getId().equals(lastMiniArtTrackId)) {
+            lastMiniArtTrackId = track.getId();
+            Object embedded = engine.getEmbeddedArtwork();
+            if (embedded instanceof Image img) {
+                miniPlayer.setArtwork(track, img);
+            } else if (!track.getArtworkUri().isBlank()) {
+                Thread artLoader = new Thread(() -> context.getArtworkCache()
+                        .loadThumbnail(track.getArtworkUri(), 68)
+                        .ifPresent(img -> Platform.runLater(() -> miniPlayer.setArtwork(track, img))),
+                        "daypulse-mini-art");
+                artLoader.setDaemon(true);
+                artLoader.start();
+            }
+        }
     }
 
     private void subscribeToBus() {
@@ -374,6 +399,10 @@ public class ShellController {
                 event -> Platform.runLater(this::refreshSkyAndTheme));
         context.getEventBus().subscribe(DayPulseEvent.StreakUpdated.class,
                 event -> Platform.runLater(() -> syncStreakChip(event.streakState())));
+        context.getEventBus().subscribe(DayPulseEvent.MoodSoundtrackRequested.class,
+                event -> Platform.runLater(() -> registry.findById("soundpulse").ifPresent(this::selectModule)));
+        context.getEventBus().subscribe(DayPulseEvent.OpenSettingsRequested.class,
+                event -> Platform.runLater(settingsOverlay::open));
     }
 
     private void syncFromSettings(Settings settings) {

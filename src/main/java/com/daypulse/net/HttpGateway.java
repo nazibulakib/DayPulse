@@ -3,6 +3,7 @@ package com.daypulse.net;
 import com.daypulse.util.NetworkUnavailableException;
 import com.daypulse.util.ParseFailedException;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Map;
 
@@ -20,6 +21,10 @@ public interface HttpGateway {
 
     HttpResponseData get(String url, Map<String, String> headers)
             throws NetworkUnavailableException, ParseFailedException;
+
+    default byte[] getBytes(String url) throws NetworkUnavailableException, ParseFailedException {
+        return get(url).body().getBytes(StandardCharsets.UTF_8);
+    }
 
     void setSimulatedOffline(boolean offline);
 

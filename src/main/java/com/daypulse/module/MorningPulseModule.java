@@ -88,7 +88,8 @@ public class MorningPulseModule extends DayPulseModule {
     private Label uvLabel;
     private Label sunTimesLabel;
     private Chip rainAlertChip;
-    private Chip moodChip;
+    private Button moodChip;
+    private MoodProfile currentMood = new MoodProfile("acoustic", "Acoustic / Upbeat", "Bright skies invite warm acoustic energy");
 
     private Label windowTimeLabel;
     private Chip windowScoreChip;
@@ -346,7 +347,12 @@ public class MorningPulseModule extends DayPulseModule {
         sunTimesLabel.getStyleClass().addAll("type-12", "text-muted");
         metricsRow.getChildren().addAll(pm25Label, uvLabel, sunTimesLabel);
 
-        moodChip = new Chip("Mood: Acoustic / Upbeat", "chip-rose", null);
+        moodChip = new Button("Soundtrack mood: Acoustic / Upbeat  ▶");
+        moodChip.getStyleClass().addAll("chip-btn", "chip-rose", "type-12");
+        moodChip.setStyle("-fx-background-color: -dp-rose-soft; -fx-border-color: transparent; -fx-text-fill: -dp-accent-rose;");
+        moodChip.setOnAction(e -> context.getEventBus().publish(
+                new DayPulseEvent.MoodSoundtrackRequested(context.getClock().instant(), currentMood)));
+        MotionTokens.installPressScale(moodChip, () -> context.getMotionSettings().isReduceMotion());
 
         hero.getChildren().addAll(topChips, tempLabel, conditionLabel, metricsRow, moodChip);
         return hero;
@@ -576,8 +582,8 @@ public class MorningPulseModule extends DayPulseModule {
         offlineBadge.setManaged(effective.fromCache());
         updatedLabel.setText("Last updated " + TimeUtil.formatRelativeAge(effective.fetchedAt(), context.getClock().instant()));
 
-        MoodProfile mood = context.getMoodMapper().mapMood(effective.currentCondition(), sky.phase());
-        moodChip.setText("Soundtrack mood: " + mood.displayLabel());
+        currentMood = context.getMoodMapper().mapMood(effective.currentCondition(), sky.phase());
+        moodChip.setText("Soundtrack mood: " + currentMood.displayLabel() + "  ▶  (" + currentMood.reason() + ")");
 
         latestAdvice = context.getCommuteAdvisor().advise(effective, unit);
         renderAdvice(latestAdvice);

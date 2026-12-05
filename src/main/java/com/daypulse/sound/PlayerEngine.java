@@ -29,6 +29,9 @@ public class PlayerEngine {
         void onSpectrum(float[] normalizedBands);
 
         void onStatusMessage(String message);
+
+        default void onArtworkChanged(Track track, Object embeddedImage) {
+        }
     }
 
     private static final long RESTART_THRESHOLD_MS = 3000L;
@@ -63,6 +66,7 @@ public class PlayerEngine {
     private double[] latestSpectrum = new double[SpectrumNormalizer.DEFAULT_BANDS];
     private long accumulatedListeningSeconds = 0L;
     private long lastTickSecondsMark = -1L;
+    private volatile Object embeddedArtwork;
 
     private ScheduledFuture<?> pendingErrorSkip;
     private ScheduledFuture<?> pendingDuckRestore;
@@ -148,6 +152,10 @@ public class PlayerEngine {
 
     public double[] getLatestSpectrumCopy() {
         return latestSpectrum.clone();
+    }
+
+    public Object getEmbeddedArtwork() {
+        return embeddedArtwork;
     }
 
     public void playTracks(List<Track> tracks, int startIndex) {
@@ -363,6 +371,7 @@ public class PlayerEngine {
         this.positionMillis = Math.max(0L, startPosMs);
         this.durationMillis = track.getDurationMillis();
         this.radioRetryAttempted = false;
+        this.embeddedArtwork = null;
         setState(PlayerState.LOADING);
         notifyProgress();
 
@@ -383,6 +392,7 @@ public class PlayerEngine {
         backend.dispose();
         positionMillis = 0L;
         durationMillis = -1L;
+        embeddedArtwork = null;
         setState(PlayerState.IDLE);
         notifyProgress();
         persistState();
@@ -524,10 +534,15 @@ public class PlayerEngine {
                 String metaTitle = asString(metadata.get("title"));
                 String metaArtist = asString(metadata.get("artist"));
                 String metaAlbum = asString(metadata.get("album"));
+                Object imageObj = metadata.get("image");
+                PlayerEngine.this.embeddedArtwork = imageObj;
                 LocalTrack updated = lt.withMetadata(metaTitle, metaArtist, metaAlbum, durMs);
                 queue.updateTrackAt(queue.getCurrentIndex(), updated);
                 for (Observer o : observers) {
                     o.onStateChanged(state, updated);
+                    if (imageObj != null) {
+                        o.onArtworkChanged(updated, imageObj);
+                    }
                 }
             }
             consecutiveFailures = 0;

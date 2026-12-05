@@ -1,5 +1,6 @@
 package com.daypulse.ui;
 
+import com.daypulse.sound.ArtColorExtractor;
 import com.daypulse.sound.PlayerEngine;
 import com.daypulse.sound.PlayerState;
 import com.daypulse.sound.Track;
@@ -10,11 +11,15 @@ import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ProgressBar;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
+import javafx.scene.shape.Rectangle;
 import javafx.util.Duration;
 
 import java.util.function.BooleanSupplier;
@@ -26,12 +31,15 @@ import java.util.function.BooleanSupplier;
 public class MiniPlayer extends VBox {
 
     private final StackPane artBadge = new StackPane();
+    private final ImageView artImageView = new ImageView();
+    private final javafx.scene.Node fallbackIcon = Icons.soundBars();
     private final Label titleLabel = new Label("Not Playing");
     private final Label artistLabel = new Label("");
     private final Button playPauseBtn = new Button();
     private final ProgressBar progressBar = new ProgressBar(0.0);
 
     private boolean visibleState = false;
+    private String lastArtTrackId = "";
 
     public MiniPlayer(PlayerEngine engine, BooleanSupplier reduceMotion, Runnable onOpenSoundPulse) {
         super(6);
@@ -44,9 +52,20 @@ public class MiniPlayer extends VBox {
         setOpacity(0.0);
 
         artBadge.setMinSize(34, 34);
+        artBadge.setMaxSize(34, 34);
         artBadge.setPrefSize(34, 34);
         artBadge.setStyle("-fx-background-radius: 10px; -fx-background-color: linear-gradient(to bottom right, #F472B6, #A78BFA);");
-        artBadge.getChildren().add(Icons.soundBars());
+
+        artImageView.setFitWidth(34);
+        artImageView.setFitHeight(34);
+        artImageView.setPreserveRatio(false);
+        artImageView.setVisible(false);
+        Rectangle clip = new Rectangle(34, 34);
+        clip.setArcWidth(10);
+        clip.setArcHeight(10);
+        artImageView.setClip(clip);
+
+        artBadge.getChildren().addAll(fallbackIcon, artImageView);
 
         titleLabel.getStyleClass().add("type-12");
         titleLabel.setStyle("-fx-font-weight: bold;");
@@ -87,10 +106,10 @@ public class MiniPlayer extends VBox {
         if (track != null) {
             titleLabel.setText(track.getTitle());
             artistLabel.setText(track.getArtist());
-            int hash = Math.abs(track.getTitle().hashCode());
-            String c1 = String.format("#%06X", 0x404040 | (hash & 0xBFBFBF));
-            String c2 = String.format("#%06X", 0x303050 | ((hash >> 4) & 0xAFAFAF));
-            artBadge.setStyle("-fx-background-radius: 10px; -fx-background-color: linear-gradient(to bottom right, " + c1 + ", " + c2 + ");");
+            if (!track.getId().equals(lastArtTrackId)) {
+                lastArtTrackId = track.getId();
+                applyFallbackVisuals(track);
+            }
         }
         boolean active = state == PlayerState.PLAYING || state == PlayerState.BUFFERING || state == PlayerState.LOADING;
         playPauseBtn.setGraphic(active ? Icons.pauseIcon() : Icons.playIcon());
@@ -107,6 +126,38 @@ public class MiniPlayer extends VBox {
             visibleState = shouldShow;
             animateVisibility(shouldShow, reduceMotion);
         }
+    }
+
+    /**
+     * Applies loaded album artwork and tints the mini-player progress accent cleanly.
+     */
+    public void setArtwork(Track track, Image artwork) {
+        if (track == null || !track.getId().equals(lastArtTrackId)) {
+            return;
+        }
+        if (artwork != null && !artwork.isError()) {
+            artImageView.setImage(artwork);
+            artImageView.setVisible(true);
+            fallbackIcon.setVisible(false);
+            Color accent = ArtColorExtractor.extractAccent(artwork, track.getTitle());
+            progressBar.setStyle("-fx-accent: " + ArtColorExtractor.toCssRgba(accent, 1.0)
+                    + "; -fx-control-inner-background: rgba(255,255,255,0.12);");
+        } else {
+            applyFallbackVisuals(track);
+        }
+    }
+
+    private void applyFallbackVisuals(Track track) {
+        artImageView.setImage(null);
+        artImageView.setVisible(false);
+        fallbackIcon.setVisible(true);
+        Color[] pair = ArtColorExtractor.gradientPair(track.getTitle());
+        String c1 = ArtColorExtractor.toCssRgba(pair[0], 0.92);
+        String c2 = ArtColorExtractor.toCssRgba(pair[1], 0.92);
+        artBadge.setStyle("-fx-background-radius: 10px; -fx-background-color: linear-gradient(to bottom right, "
+                + c1 + ", " + c2 + ");");
+        progressBar.setStyle("-fx-accent: " + ArtColorExtractor.toCssRgba(pair[0], 1.0)
+                + "; -fx-control-inner-background: rgba(255,255,255,0.12);");
     }
 
     private void animateVisibility(boolean show, boolean reduceMotion) {

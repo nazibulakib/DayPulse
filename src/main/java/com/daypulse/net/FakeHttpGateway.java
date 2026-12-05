@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class FakeHttpGateway implements HttpGateway {
 
     private final Map<String, HttpResponseData> responses = new ConcurrentHashMap<>();
+    private final Map<String, byte[]> binaryResponses = new ConcurrentHashMap<>();
     private final Map<String, Exception> failures = new ConcurrentHashMap<>();
     private final List<String> requestedUrls = Collections.synchronizedList(new ArrayList<>());
     private final AtomicBoolean simulatedOffline = new AtomicBoolean(false);
@@ -28,6 +29,12 @@ public class FakeHttpGateway implements HttpGateway {
 
     public FakeHttpGateway stubStatus(String url, int statusCode, String body) {
         responses.put(url, new HttpResponseData(statusCode, Map.of(), body));
+        failures.remove(url);
+        return this;
+    }
+
+    public FakeHttpGateway stubBytes(String url, byte[] payload) {
+        binaryResponses.put(url, payload);
         failures.remove(url);
         return this;
     }
@@ -61,6 +68,30 @@ public class FakeHttpGateway implements HttpGateway {
             throw new NetworkUnavailableException("No stub registered for " + url);
         }
         return data;
+    }
+
+    @Override
+    public byte[] getBytes(String url) throws NetworkUnavailableException, ParseFailedException {
+        requestedUrls.add(url);
+        if (simulatedOffline.get()) {
+            throw new NetworkUnavailableException("Offline mode is active.");
+        }
+        Exception failure = failures.get(url);
+        if (failure instanceof NetworkUnavailableException netEx) {
+            throw netEx;
+        }
+        if (failure instanceof ParseFailedException parseEx) {
+            throw parseEx;
+        }
+        byte[] bytes = binaryResponses.get(url);
+        if (bytes != null) {
+            return bytes;
+        }
+        HttpResponseData data = responses.get(url);
+        if (data == null) {
+            throw new NetworkUnavailableException("No stub registered for " + url);
+        }
+        return data.body().getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
 
     @Override

@@ -1,0 +1,7 @@
+{
+  "rain": { "tag": "lofi", "label": "Lo-fi / Chill", "reason": "Rainy skies match warm lo-fi beats" },
+  "night": { "tag": "ambient", "label": "Ambient / Sleep", "reason": "Evening calm suits slow ambient textures" },
+  "overcast": { "tag": "chill", "label": "Downtempo / Focus", "reason": "Overcast skies pair well with steady downtempo" },
+  "daylight": { "tag": "acoustic", "label": "Acoustic / Upbeat", "reason": "Bright skies invite warm acoustic energy" },
+  "golden": { "tag": "chill", "label": "Golden Hour Chill", "reason": "Soft instrumental grooves for sunset" }
+}

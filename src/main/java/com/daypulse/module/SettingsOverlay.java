@@ -207,9 +207,9 @@ public class SettingsOverlay extends StackPane {
         Label aboutTitle = new Label("About & Data Sources");
         aboutTitle.getStyleClass().add("type-14");
         Label aboutBody = new Label(
-                "DayPulse stores all preferences, logs, and caches locally in ~/.daypulse/. "
-                        + "Weather, air-quality & geocoding data by Open-Meteo.com (CC BY 4.0). "
-                        + "Upcoming sources: Wikipedia, TheMealDB, Open Food Facts, Radio Browser, Jamendo (CC), and RSS feeds.");
+                "DayPulse stores all preferences, playlists, favorites, logs, and caches locally in ~/.daypulse/. "
+                        + "Active sources: Open-Meteo.com (CC BY 4.0), Radio Browser, and Jamendo API v3.0 (Creative Commons). "
+                        + "Upcoming sources: Wikipedia, TheMealDB, Open Food Facts, and RSS feeds.");
         aboutBody.getStyleClass().addAll("type-12", "text-muted");
         aboutBody.setWrapText(true);
         aboutBox.getChildren().addAll(aboutTitle, aboutBody);
@@ -288,18 +288,18 @@ public class SettingsOverlay extends StackPane {
                 alertSoundCheck.isSelected(),
                 List.copyOf(pendingMusicFolders),
                 true);
-        context.updateSettings(updated);
-
         try {
             SecretsStore.SecretsData existing = context.getSecretsStore().load();
             context.getSecretsStore().save(new SecretsStore.SecretsData(
                     jamendoKeyField.getText(),
                     existing.youtubeApiKey()));
         } catch (VaultException ex) {
+            context.updateSettings(updated);
             toastNotifier.accept("Settings saved, but could not store key: " + ex.getMessage());
             close();
             return;
         }
+        context.updateSettings(updated);
         toastNotifier.accept("Preferences saved");
         close();
     }

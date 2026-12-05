@@ -71,6 +71,23 @@
 18. **Radio Browser Discovery & Codec Filtering (`RadioBrowserSource`)**
     - Discovers active mirrors via `all.api.radio-browser.info` DNS lookup with static mirror fallbacks, filters out codecs unsupported by JavaFX Media (e.g., OGG/Opus/FLAC unless HLS), caches directory responses for 15 minutes, and asynchronously pings `/json/url/{stationuuid}` on station playback.
 
+## Phase 5 — SoundPulse Extras
+
+19. **Optional Jamendo API v3.0 & Graceful Missing-Key Workflow (`JamendoSource`)**
+    - Uses Jamendo's official `/v3.0/tracks/` endpoint with `audioformat=mp32` and `include=licenses`, resolving the optional read-only `client_id` cleanly from `~/.daypulse/secrets.json` (Settings UI or inline Setup Card) or `DAYPULSE_JAMENDO_CLIENT_ID`.
+    - When no Client ID is saved, `JamendoSource` throws `MissingClientIdException` and SoundPulse swaps in a non-blocking Setup Card while Local Library, Radio Browser, Playlists, Favorites, M3U import/export, 10-band EQ, visualizer, and Weather Mood playback keep working completely normally. API JSON errors (e.g., code `5`/`11`) are never cached.
+
+20. **Local Playlists, Favorites & UTF-8 M3U Interoperability (`PlaylistStore`, `M3uCodec`)**
+    - Stores custom playlists under `~/.daypulse/playlists/<id>.json` and hearted tracks in `~/.daypulse/favorites.json` via the shared `TrackEntry` snapshot model, alongside a dedicated `M3uCodec` using `BufferedReader`/`BufferedWriter` and `java.nio` paths to import and export `#EXTM3U`/`#EXTINF` files cleanly across local files and HTTPS streams.
+
+21. **Thumbnail-Only Artwork Cache & Adaptive Accent Tinting (`ArtworkCache`, `ArtColorExtractor`)**
+    - `ArtworkCache` downloads bounded thumbnail images (`<= 2 MB`, 7-day TTL) into `~/.daypulse/cache/artwork/` over `HttpGateway` and explicitly refuses to persist HTML pages or remote audio streams.
+    - `ArtColorExtractor` samples loaded cover art (or `Media` metadata `image`) via `PixelReader`—filtering out near-black, near-white, and desaturated pixels—to tint Now Playing glow, the active `Visualizer`, and the `MiniPlayer`, falling back deterministically from track-title hashes when no cover image is present.
+
+22. **Data-Driven Weather Soundtrack (`WeatherMoodMapper` & `mood-tags.json`)**
+    - `WeatherMoodMapper` loads weather/phase mood pairings from `/data/mood-tags.json`, powering a clickable soundtrack chip on `MorningPulseModule` that publishes a `MoodSoundtrackRequested` event to switch workspaces and start fitting audio using Jamendo (when configured) -> Radio Browser -> Local Library fallback order.
+
+
 
 
 

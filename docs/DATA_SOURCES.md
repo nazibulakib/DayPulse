@@ -24,3 +24,11 @@ All network providers used by DayPulse are accessed purely for non-commercial un
 - **Terms & License:** Community-curated radio directory and API distributed under open-source terms (AGPL-3.0 / public community directory); individual radio streams remain subject to each broadcaster's stream terms.
 - **Requirements:** Always identify requests with a descriptive `User-Agent` (`DayPulse/1.0 (university project)`); filter streams to JavaFX-playable codecs (`MP3`, `AAC`, `MP4`, `HLS`); stream directly without recording or saving audio to disk.
 
+## Creative Commons Music — Jamendo API v3.0
+- **Verified:** 2026-12-05
+- **Endpoint:** `https://api.jamendo.com/v3.0/tracks/`
+  (`client_id`, `format=json`, `audioformat=mp32`, `include=licenses`, `fuzzytags`, `search`, `order`, `limit`)
+- **Terms & License:** Non-commercial / student Read-Only tier allows up to 35,000 API calls/month (`https://devportal.jamendo.com/`). Every track carries a Creative Commons license (`license_ccurl`) and must display artist/title/license attribution without claiming ownership or downloading/ripping streams.
+- **Credentials:** Requires a user-supplied free `client_id` stored locally in `~/.daypulse/secrets.json` (configured in Settings or the SoundPulse setup card) or `DAYPULSE_JAMENDO_CLIENT_ID`. DayPulse operates fully without it.
+
+

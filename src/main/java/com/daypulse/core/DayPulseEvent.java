@@ -19,7 +19,9 @@ public sealed interface DayPulseEvent permits
         DayPulseEvent.KitchenAlertFired,
         DayPulseEvent.SettingsChanged,
         DayPulseEvent.DemoOverridesChanged,
-        DayPulseEvent.StreakUpdated {
+        DayPulseEvent.StreakUpdated,
+        DayPulseEvent.MoodSoundtrackRequested,
+        DayPulseEvent.OpenSettingsRequested {
 
     Instant occurredAt();
 
@@ -56,5 +58,11 @@ public sealed interface DayPulseEvent permits
     record DemoOverridesChanged(Instant occurredAt, DemoOverrides overrides) implements DayPulseEvent {}
 
     record StreakUpdated(Instant occurredAt, StreakState streakState, DailyRecord todayRecord)
+            implements DayPulseEvent {}
+
+    record MoodSoundtrackRequested(Instant occurredAt, com.daypulse.sound.MoodProfile mood)
+            implements DayPulseEvent {}
+
+    record OpenSettingsRequested(Instant occurredAt)
             implements DayPulseEvent {}
 }

@@ -13,13 +13,16 @@ import com.daypulse.data.SecretsStore;
 import com.daypulse.data.Vault;
 import com.daypulse.net.HttpGateway;
 import com.daypulse.net.JdkHttpGateway;
+import com.daypulse.sound.ArtworkCache;
 import com.daypulse.sound.AudioBackend;
 import com.daypulse.sound.FakeAudioBackend;
+import com.daypulse.sound.JamendoSource;
 import com.daypulse.sound.JavaFxAudioBackend;
 import com.daypulse.sound.LocalLibrarySource;
 import com.daypulse.sound.MoodMapper;
 import com.daypulse.sound.PlayerEngine;
 import com.daypulse.sound.PlayerStateStore;
+import com.daypulse.sound.PlaylistStore;
 import com.daypulse.sound.RadioBrowserSource;
 import com.daypulse.sound.WeatherMoodMapper;
 import javafx.application.Platform;
@@ -66,6 +69,9 @@ public final class AppContext {
     private final BeverageCatalog beverageCatalog;
     private final LocalLibrarySource localLibrarySource;
     private final RadioBrowserSource radioBrowserSource;
+    private final JamendoSource jamendoSource;
+    private final PlaylistStore playlistStore;
+    private final ArtworkCache artworkCache;
     private final PlayerEngine playerEngine;
 
     private Settings settings;
@@ -109,6 +115,9 @@ public final class AppContext {
         this.beverageCatalog = new BeverageCatalog(vault.getRoot());
         this.localLibrarySource = new LocalLibrarySource(() -> getSettings().musicFolders());
         this.radioBrowserSource = new RadioBrowserSource(httpGateway, vault);
+        this.jamendoSource = new JamendoSource(httpGateway, secretsStore, vault);
+        this.playlistStore = new PlaylistStore(vault);
+        this.artworkCache = new ArtworkCache(httpGateway, vault);
         AudioBackend audioBackend = createAudioBackend();
         this.playerEngine = new PlayerEngine(
                 audioBackend,
@@ -201,6 +210,18 @@ public final class AppContext {
 
     public RadioBrowserSource getRadioBrowserSource() {
         return radioBrowserSource;
+    }
+
+    public JamendoSource getJamendoSource() {
+        return jamendoSource;
+    }
+
+    public PlaylistStore getPlaylistStore() {
+        return playlistStore;
+    }
+
+    public ArtworkCache getArtworkCache() {
+        return artworkCache;
     }
 
     public PlayerEngine getPlayerEngine() {

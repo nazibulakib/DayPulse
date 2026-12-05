@@ -64,8 +64,26 @@ public class JdkHttpGateway implements HttpGateway {
         return simulatedOffline.get();
     }
 
+    private record RawHttpResponse(int statusCode, Map<String, List<String>> headers, byte[] bytes) {
+    }
+
     @Override
     public HttpResponseData get(String url, Map<String, String> headers)
+            throws NetworkUnavailableException, ParseFailedException {
+        RawHttpResponse raw = executeGet(url, headers);
+        return new HttpResponseData(raw.statusCode(), raw.headers(), new String(raw.bytes(), StandardCharsets.UTF_8));
+    }
+
+    @Override
+    public byte[] getBytes(String url) throws NetworkUnavailableException, ParseFailedException {
+        RawHttpResponse raw = executeGet(url, Map.of());
+        if (raw.statusCode() < 200 || raw.statusCode() >= 300) {
+            throw new NetworkUnavailableException("HTTP " + raw.statusCode() + " fetching binary resource.");
+        }
+        return raw.bytes();
+    }
+
+    private RawHttpResponse executeGet(String url, Map<String, String> headers)
             throws NetworkUnavailableException, ParseFailedException {
         if (simulatedOffline.get()) {
             throw new NetworkUnavailableException("Simulated offline mode is active.");
@@ -81,7 +99,7 @@ public class JdkHttpGateway implements HttpGateway {
                 }
             }
             try {
-                HttpResponseData response = executeWithRedirects(initialUri, headers);
+                RawHttpResponse response = executeWithRedirects(initialUri, headers);
                 if (isRetryableStatus(response.statusCode()) && attempt < MAX_RETRIES) {
                     LOG.fine("Retryable HTTP " + response.statusCode() + " from " + initialUri);
                     continue;
@@ -97,7 +115,7 @@ public class JdkHttpGateway implements HttpGateway {
                 : new NetworkUnavailableException("Unable to reach " + initialUri.getHost());
     }
 
-    private HttpResponseData executeWithRedirects(URI startUri, Map<String, String> headers)
+    private RawHttpResponse executeWithRedirects(URI startUri, Map<String, String> headers)
             throws NetworkUnavailableException, ParseFailedException {
         URI current = startUri;
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -136,13 +154,13 @@ public class JdkHttpGateway implements HttpGateway {
                 continue;
             }
 
-            String body = readBoundedBody(response.body());
-            return new HttpResponseData(status, response.headers().map(), body);
+            byte[] body = readBoundedBody(response.body());
+            return new RawHttpResponse(status, response.headers().map(), body);
         }
         throw new NetworkUnavailableException("Exceeded redirect limit.");
     }
 
-    private String readBoundedBody(InputStream stream) throws NetworkUnavailableException, ParseFailedException {
+    private byte[] readBoundedBody(InputStream stream) throws NetworkUnavailableException, ParseFailedException {
         try (InputStream in = stream; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[8192];
             int total = 0;
@@ -154,7 +172,7 @@ public class JdkHttpGateway implements HttpGateway {
                 }
                 out.write(buffer, 0, read);
             }
-            return out.toString(StandardCharsets.UTF_8);
+            return out.toByteArray();
         } catch (ParseFailedException ex) {
             throw ex;
         } catch (IOException ex) {

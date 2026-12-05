@@ -70,6 +70,14 @@ public class Vault {
         return quarantineDir;
     }
 
+    public JsonStore getJsonStore() {
+        return jsonStore;
+    }
+
+    public Clock getClock() {
+        return clock;
+    }
+
     public <T> CacheStore<T> cache(String namespace, Type valueType) {
         return new CacheStore<>(cacheDir, namespace, valueType, jsonStore, clock);
     }
