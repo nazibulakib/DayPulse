@@ -335,3 +335,51 @@
     -fx-padding: 18px 20px;
     -fx-effect: dropshadow(gaussian, -dp-shadow-lg, 28, 0.0, 0, 10);
 }
+
+/* SoundPulse tabs and lists */
+.tab-pane .tab-header-area .tab-header-background {
+    -fx-background-color: transparent;
+}
+
+.tab-pane .tab {
+    -fx-background-color: -dp-glass-bottom;
+    -fx-background-radius: 999px;
+    -fx-border-color: -dp-border;
+    -fx-border-radius: 999px;
+    -fx-padding: 4px 14px;
+}
+
+.tab-pane .tab:selected {
+    -fx-background-color: -dp-rose-soft;
+    -fx-border-color: -dp-accent-rose;
+}
+
+.tab-pane .tab .tab-label {
+    -fx-text-fill: -dp-text;
+    -fx-font-size: 0.857em;
+}
+
+.list-view {
+    -fx-background-color: -dp-glass-bottom;
+    -fx-border-color: -dp-border;
+    -fx-border-width: 1px;
+    -fx-background-radius: 14px;
+    -fx-border-radius: 14px;
+    -fx-padding: 4px;
+}
+
+.list-cell {
+    -fx-background-color: transparent;
+    -fx-text-fill: -dp-text;
+    -fx-background-radius: 8px;
+    -fx-padding: 6px 10px;
+}
+
+.list-cell:filled:hover {
+    -fx-background-color: -dp-glass-hover;
+}
+
+.list-cell:filled:selected {
+    -fx-background-color: -dp-rose-soft;
+    -fx-text-fill: -dp-text;
+}

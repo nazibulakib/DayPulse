@@ -59,5 +59,18 @@
 15. **Polymorphic Beverage Catalog (`Beverage` & `BeverageCatalog`)**
     - Seeds `~/.daypulse/beverages.json` from bundled `resources/data/beverages.json` so users can customize defaults while the code operates polymorphically over `Tea`, `Espresso`, `IcedCoffee`, `EnergyDrink`, and `CustomDrink`.
 
+## Phase 4 — SoundPulse Core
+
+16. **`AudioBackend` Seam & MediaPlayer Resource Discipline**
+    - `PlayerEngine` delegates all media calls to the `AudioBackend` interface (`JavaFxAudioBackend` in production, `FakeAudioBackend` in unit tests).
+    - `JavaFxAudioBackend` holds a strong reference to `activePlayer` (preventing GC stops) and explicitly calls `dispose()` before every `MediaPlayer` replacement, reapplying volume, mute, 10-band EQ (`-24..+12 dB`), and 64-band `AudioSpectrumListener` (`-60 dB` threshold).
+
+17. **Off-Thread Spectrum Isolation (`SpectrumNormalizer`)**
+    - Because JavaFX invokes `AudioSpectrumListener.spectrumDataUpdate(...)` on a native media thread and reuses `float[] magnitudes`, `JavaFxAudioBackend` copies and normalizes raw dB magnitudes immediately to `0.0..1.0` before marshaling onto the FX thread via `Platform.runLater`.
+
+18. **Radio Browser Discovery & Codec Filtering (`RadioBrowserSource`)**
+    - Discovers active mirrors via `all.api.radio-browser.info` DNS lookup with static mirror fallbacks, filters out codecs unsupported by JavaFX Media (e.g., OGG/Opus/FLAC unless HLS), caches directory responses for 15 minutes, and asynchronously pings `/json/url/{stationuuid}` on station playback.
+
+
 
 

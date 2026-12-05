@@ -63,6 +63,29 @@ public final class Icons {
         return path("M5 6.5h14a1 1 0 1 1 0 2H5a1 1 0 1 1 0-2Zm0 4.5h14a1 1 0 1 1 0 2H5a1 1 0 1 1 0-2Zm0 4.5h14a1 1 0 1 1 0 2H5a1 1 0 1 1 0-2ZM9 5.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4Zm6 4.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4Zm-4 4.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z", 0.78);
     }
 
+    public static SVGPath playIcon() {
+        return path("M7.5 5.2a1 1 0 0 1 1.52-.85l10.2 6.8a1 1 0 0 1 0 1.66l-10.2 6.8A1 1 0 0 1 7.5 18.8V5.2Z", 0.78);
+    }
+
+    public static SVGPath pauseIcon() {
+        return path("M6.8 5.2a1 1 0 0 1 1-1h2.4a1 1 0 0 1 1 1v13.6a1 1 0 0 1-1 1H7.8a1 1 0 0 1-1-1V5.2Zm6 0a1 1 0 0 1 1-1h2.4a1 1 0 0 1 1 1v13.6a1 1 0 0 1-1 1h-2.4a1 1 0 0 1-1-1V5.2Z", 0.78);
+    }
+
+    public static SVGPath prevIcon() {
+        return path("M6 5.5a1 1 0 0 1 1 1v11a1 1 0 1 1-2 0v-11a1 1 0 0 1 1-1Zm12.4.7a1 1 0 0 1 1.6.8v10a1 1 0 0 1-1.6.8l-7.2-5a1 1 0 0 1 0-1.6l7.2-5Z", 0.74);
+    }
+
+    public static SVGPath nextIcon() {
+        return path("M18 5.5a1 1 0 0 1 1 1v11a1 1 0 1 1-2 0v-11a1 1 0 0 1 1-1ZM5.6 6.2a1 1 0 0 0-1.6.8v10a1 1 0 0 0 1.6.8l7.2-5a1 1 0 0 0 0-1.6l-7.2-5Z", 0.74);
+    }
+
+    public static SVGPath volumeIcon(boolean muted) {
+        if (muted) {
+            return path("M4.5 9.5h3.2L12.5 5.4a.8.8 0 0 1 1.3.6v12a.8.8 0 0 1-1.3.6l-4.8-4.1H4.5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1Zm12.3.3a1 1 0 0 1 1.4 0L19.5 11l1.3-1.2a1 1 0 1 1 1.4 1.4L20.9 12.4l1.3 1.3a1 1 0 0 1-1.4 1.4l-1.3-1.3-1.3 1.3a1 1 0 0 1-1.4-1.4l1.3-1.3-1.3-1.2a1 1 0 0 1 0-1.4Z", 0.74);
+        }
+        return path("M4.5 9.5h3.2L12.5 5.4a.8.8 0 0 1 1.3.6v12a.8.8 0 0 1-1.3.6l-4.8-4.1H4.5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1Zm12-1a6 6 0 0 1 0 7.1 1 1 0 1 1-1.6-1.2 4 4 0 0 0 0-4.7 1 1 0 1 1 1.6-1.2Zm2.8-2.4a9.5 9.5 0 0 1 0 11.8 1 1 0 1 1-1.6-1.2 7.5 7.5 0 0 0 0-9.4 1 1 0 1 1 1.6-1.2Z", 0.74);
+    }
+
     private static SVGPath path(String data, double scale) {
         SVGPath svg = new SVGPath();
         svg.setContent(data);

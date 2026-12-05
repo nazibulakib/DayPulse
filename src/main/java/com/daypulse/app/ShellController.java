@@ -12,9 +12,13 @@ import com.daypulse.module.DevDemoPanel;
 import com.daypulse.module.DigestOverlay;
 import com.daypulse.module.OnboardingOverlay;
 import com.daypulse.module.SettingsOverlay;
+import com.daypulse.sound.PlayerEngine;
+import com.daypulse.sound.PlayerState;
+import com.daypulse.sound.Track;
 import com.daypulse.ui.Chip;
 import com.daypulse.ui.FloatingDock;
 import com.daypulse.ui.Icons;
+import com.daypulse.ui.MiniPlayer;
 import com.daypulse.ui.MotionTokens;
 import com.daypulse.ui.SkyRenderer;
 import com.daypulse.ui.Toast;
@@ -28,6 +32,7 @@ import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.TextInputControl;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
@@ -62,6 +67,7 @@ public class ShellController {
     private final Toast toast = new Toast();
 
     private final FloatingDock dock;
+    private final MiniPlayer miniPlayer;
     private final DigestOverlay digestOverlay;
     private final SettingsOverlay settingsOverlay;
     private final DevDemoPanel devDemoPanel;
@@ -95,6 +101,11 @@ public class ShellController {
                 this::selectModule,
                 this::toggleDigest);
 
+        this.miniPlayer = new MiniPlayer(
+                context.getPlayerEngine(),
+                context.getMotionSettings()::isReduceMotion,
+                () -> registry.findById("soundpulse").ifPresent(this::selectModule));
+
         this.digestOverlay = new DigestOverlay(context.getMotionSettings(), this.externalUrlOpener);
         this.digestOverlay.setOnCloseCallback(() -> dock.setDigestOpen(false));
 
@@ -105,6 +116,7 @@ public class ShellController {
 
         buildLayout();
         subscribeToBus();
+        attachPlayerMiniSync();
         syncFromSettings(context.getSettings());
         syncFromDemoOverrides(context.getDemoOverrides());
         syncStreakChip(context.getStreakTracker().getStreakState());
@@ -138,26 +150,67 @@ public class ShellController {
                     return;
                 }
             }
-            if (!event.isControlDown()) {
-                return;
-            }
-            if (event.getCode() == KeyCode.D && event.isShiftDown()) {
-                devDemoPanel.toggle();
-                event.consume();
-                return;
-            }
-            switch (event.getCode()) {
-                case DIGIT1 -> selectByShortcut(0, event);
-                case DIGIT2 -> selectByShortcut(1, event);
-                case DIGIT3 -> selectByShortcut(2, event);
-                case DIGIT4 -> selectByShortcut(3, event);
-                case DIGIT5 -> selectByShortcut(4, event);
-                case D -> {
-                    toggleDigest();
+            if (event.isControlDown()) {
+                if (event.getCode() == KeyCode.D && event.isShiftDown()) {
+                    devDemoPanel.toggle();
                     event.consume();
+                    return;
                 }
-                default -> {
-                    // Leave other shortcuts unhandled.
+                switch (event.getCode()) {
+                    case DIGIT1 -> { selectByShortcut(0, event); return; }
+                    case DIGIT2 -> { selectByShortcut(1, event); return; }
+                    case DIGIT3 -> { selectByShortcut(2, event); return; }
+                    case DIGIT4 -> { selectByShortcut(3, event); return; }
+                    case DIGIT5 -> { selectByShortcut(4, event); return; }
+                    case D -> {
+                        toggleDigest();
+                        event.consume();
+                        return;
+                    }
+                    case LEFT -> {
+                        context.getPlayerEngine().previous();
+                        event.consume();
+                        return;
+                    }
+                    case RIGHT -> {
+                        context.getPlayerEngine().next();
+                        event.consume();
+                        return;
+                    }
+                    default -> {
+                    }
+                }
+            }
+
+            if (!(scene.getFocusOwner() instanceof TextInputControl)) {
+                PlayerEngine player = context.getPlayerEngine();
+                switch (event.getCode()) {
+                    case SPACE -> {
+                        player.togglePlayPause();
+                        event.consume();
+                    }
+                    case LEFT -> {
+                        player.seekRelativeMillis(-5000);
+                        event.consume();
+                    }
+                    case RIGHT -> {
+                        player.seekRelativeMillis(5000);
+                        event.consume();
+                    }
+                    case UP -> {
+                        player.setVolume(player.getVolume() + 0.05);
+                        event.consume();
+                    }
+                    case DOWN -> {
+                        player.setVolume(player.getVolume() - 0.05);
+                        event.consume();
+                    }
+                    case M -> {
+                        player.toggleMute();
+                        event.consume();
+                    }
+                    default -> {
+                    }
                 }
             }
         });
@@ -193,6 +246,7 @@ public class ShellController {
         if (activeModule != null) {
             activeModule.onHide();
         }
+        context.getPlayerEngine().shutdown();
     }
 
     private void buildLayout() {
@@ -266,10 +320,49 @@ public class ShellController {
         return header;
     }
 
-    private StackPane buildBottomDockBar() {
-        StackPane dockHolder = new StackPane(dock);
-        dockHolder.setAlignment(Pos.CENTER);
+    private VBox buildBottomDockBar() {
+        VBox dockHolder = new VBox(10, miniPlayer, dock);
+        dockHolder.setAlignment(Pos.BOTTOM_CENTER);
         return dockHolder;
+    }
+
+    private void attachPlayerMiniSync() {
+        context.getPlayerEngine().addObserver(new PlayerEngine.Observer() {
+            @Override
+            public void onStateChanged(PlayerState state, Track currentTrack) {
+                Platform.runLater(() -> updateMiniPlayer());
+            }
+
+            @Override
+            public void onProgress(long positionMillis, long durationMillis) {
+                Platform.runLater(() -> updateMiniPlayer());
+            }
+
+            @Override
+            public void onSpectrum(float[] normalizedBands) {
+                // MiniPlayer doesn't draw spectrum frames.
+            }
+
+            @Override
+            public void onStatusMessage(String message) {
+                if (message != null && !message.isBlank()) {
+                    Platform.runLater(() -> toast.show(message, isReduceMotion()));
+                }
+            }
+        });
+        updateMiniPlayer();
+    }
+
+    private void updateMiniPlayer() {
+        PlayerEngine engine = context.getPlayerEngine();
+        boolean onSoundPulse = activeModule != null && "soundpulse".equals(activeModule.getId());
+        miniPlayer.update(
+                engine.getState(),
+                engine.getCurrentTrack().orElse(null),
+                engine.getPositionMillis(),
+                engine.getDurationMillis(),
+                onSoundPulse,
+                isReduceMotion());
     }
 
     private void subscribeToBus() {
@@ -376,6 +469,7 @@ public class ShellController {
         activeIndex = nextIndex;
         dock.setActiveModuleIndex(nextIndex);
         skyPane.setCalmMode(nextIndex != 0);
+        updateMiniPlayer();
 
         if (outgoingView == null) {
             workspaceViewport.getChildren().setAll(incomingView);
