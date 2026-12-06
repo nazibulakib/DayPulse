@@ -28,6 +28,7 @@ import javafx.animation.FadeTransition;
 import javafx.animation.Interpolator;
 import javafx.animation.ParallelTransition;
 import javafx.application.Platform;
+import javafx.geometry.Bounds;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -39,6 +40,7 @@ import javafx.scene.image.WritableImage;
 import javafx.util.Duration;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextInputControl;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.KeyCode;
@@ -71,6 +73,7 @@ public class ShellController {
     private final SkyRenderer skyPane = new SkyRenderer();
     private final BorderPane mainChrome = new BorderPane();
     private final StackPane workspaceViewport = new StackPane();
+    private final ScrollPane workspaceScroll = new ScrollPane(workspaceViewport);
     private final Toast toast = new Toast();
 
     private final FloatingDock dock;
@@ -247,18 +250,31 @@ public class ShellController {
     }
 
     private void buildLayout() {
-        mainChrome.setPadding(new Insets(24, 32, 22, 32));
+        mainChrome.setMinSize(0, 0);
+        mainChrome.setPadding(new Insets(14, 24, 18, 24));
+
+        workspaceViewport.setMinSize(0, 0);
+        workspaceViewport.setAlignment(Pos.TOP_CENTER);
+        workspaceViewport.minHeightProperty().bind(workspaceScroll.viewportBoundsProperty().map(Bounds::getHeight));
+        workspaceScroll.setMinSize(0, 0);
+        workspaceScroll.setPrefSize(0, 0);
+        workspaceScroll.setFitToWidth(true);
+        workspaceScroll.setFitToHeight(false);
+        workspaceScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        workspaceScroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
+        workspaceScroll.getStyleClass().add("workspace-scroll");
+
         mainChrome.setTop(buildTopBar());
-        mainChrome.setCenter(workspaceViewport);
+        mainChrome.setCenter(workspaceScroll);
         mainChrome.setBottom(buildBottomDockBar());
 
-        BorderPane.setMargin(workspaceViewport, new Insets(16, 0, 18, 0));
+        BorderPane.setMargin(workspaceScroll, new Insets(8, 0, 8, 0));
 
         StackPane.setAlignment(devDemoPanel, Pos.BOTTOM_LEFT);
         StackPane.setMargin(devDemoPanel, new Insets(0, 0, 96, 28));
 
         StackPane.setAlignment(toast, Pos.TOP_CENTER);
-        StackPane.setMargin(toast, new Insets(22, 0, 0, 0));
+        StackPane.setMargin(toast, new Insets(18, 0, 0, 0));
 
         root.getChildren().addAll(
                 skyPane,
@@ -284,9 +300,13 @@ public class ShellController {
         cityChip = new Chip("Dhaka", "chip-blue", null);
         statusChip = new Chip("Online", "chip-mint", Color.web("#6EE7B7"));
         streakChip = new Chip("0d streak", "chip-amber", null);
+        cityChip.setMinWidth(Region.USE_PREF_SIZE);
+        statusChip.setMinWidth(Region.USE_PREF_SIZE);
+        streakChip.setMinWidth(Region.USE_PREF_SIZE);
 
         Button devToggleButton = new Button();
         devToggleButton.getStyleClass().add("icon-btn");
+        devToggleButton.setMinWidth(Region.USE_PREF_SIZE);
         devToggleButton.setAccessibleText("Toggle Dev Demo panel");
         devToggleButton.setTooltip(new Tooltip("Dev / Demo Panel (Ctrl+Shift+D)"));
         devToggleButton.setGraphic(Icons.slidersDemo());
@@ -295,6 +315,7 @@ public class ShellController {
 
         themeToggleButton = new Button();
         themeToggleButton.getStyleClass().add("icon-btn");
+        themeToggleButton.setMinWidth(Region.USE_PREF_SIZE);
         themeToggleButton.setAccessibleText("Switch theme");
         themeToggleButton.setTooltip(new Tooltip("Switch Dark / Light theme"));
         themeToggleButton.setGraphic(Icons.themeIcon(true));
@@ -303,6 +324,7 @@ public class ShellController {
 
         Button settingsButton = new Button();
         settingsButton.getStyleClass().add("icon-btn");
+        settingsButton.setMinWidth(Region.USE_PREF_SIZE);
         settingsButton.setAccessibleText("Open Settings");
         settingsButton.setTooltip(new Tooltip("Settings"));
         settingsButton.setGraphic(Icons.settingsGear());
@@ -311,6 +333,8 @@ public class ShellController {
 
         HBox chips = new HBox(10, cityChip, statusChip, streakChip, devToggleButton, themeToggleButton, settingsButton);
         chips.setAlignment(Pos.CENTER_RIGHT);
+        chips.setFillHeight(false);
+        chips.setMinWidth(Region.USE_PREF_SIZE);
 
         HBox header = new HBox(16, greetingBox, spacer, chips);
         header.setAlignment(Pos.CENTER_LEFT);
@@ -318,7 +342,7 @@ public class ShellController {
     }
 
     private VBox buildBottomDockBar() {
-        VBox dockHolder = new VBox(10, miniPlayer, dock);
+        VBox dockHolder = new VBox(8, miniPlayer, dock);
         dockHolder.setAlignment(Pos.BOTTOM_CENTER);
         return dockHolder;
     }
@@ -552,6 +576,7 @@ public class ShellController {
         dock.setActiveModuleIndex(nextIndex);
         skyPane.setCalmMode(nextIndex != 0);
         updateMiniPlayer();
+        workspaceScroll.setVvalue(0);
 
         if (outgoingView == null) {
             workspaceViewport.getChildren().setAll(incomingView);

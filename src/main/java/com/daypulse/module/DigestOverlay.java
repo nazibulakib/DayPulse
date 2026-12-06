@@ -26,6 +26,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.scene.shape.Rectangle;
 import javafx.scene.web.WebView;
 import javafx.stage.FileChooser;
 import javafx.util.Duration;
@@ -75,6 +76,12 @@ public class DigestOverlay extends StackPane {
         setVisible(false);
         setManaged(false);
         setPickOnBounds(true);
+        setMinSize(0, 0);
+
+        Rectangle clip = new Rectangle();
+        clip.widthProperty().bind(widthProperty());
+        clip.heightProperty().bind(heightProperty());
+        setClip(clip);
 
         scrim.getStyleClass().add("scrim");
         scrim.setOpacity(0.0);
@@ -83,8 +90,10 @@ public class DigestOverlay extends StackPane {
         drawer.getStyleClass().add("digest-drawer");
         drawer.setPrefWidth(DRAWER_WIDTH);
         drawer.setMaxWidth(DRAWER_WIDTH);
-        drawer.setMinWidth(380);
+        drawer.setMinSize(360, 0);
+        drawer.setMaxHeight(Double.MAX_VALUE);
         drawer.setTranslateX(DRAWER_WIDTH);
+        webContainer.setMinSize(0, 0);
 
         HBox header = buildHeader();
         VBox.setVgrow(webContainer, Priority.ALWAYS);
@@ -227,6 +236,8 @@ public class DigestOverlay extends StackPane {
     private void ensureWebView() {
         if (webView == null) {
             webView = WebViewFactory.createSandboxed(externalOpener);
+            webView.setMinSize(0, 0);
+            webView.setPrefHeight(200);
             webContainer.getChildren().setAll(webView);
         }
     }

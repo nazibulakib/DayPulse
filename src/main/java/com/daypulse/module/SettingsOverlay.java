@@ -109,9 +109,10 @@ public class SettingsOverlay extends StackPane {
     }
 
     private VBox buildModal() {
-        VBox modal = new VBox(14);
+        VBox modal = new VBox(10);
         modal.setMaxWidth(620);
-        modal.setMaxHeight(640);
+        modal.maxHeightProperty().bind(heightProperty().subtract(40));
+        modal.setMinHeight(0);
         modal.getStyleClass().add("modal-card");
 
         HBox header = new HBox(12);
@@ -127,8 +128,8 @@ public class SettingsOverlay extends StackPane {
         closeBtn.setOnAction(e -> close());
         header.getChildren().addAll(title, spacer, closeBtn);
 
-        VBox form = new VBox(14);
-        form.setPadding(new Insets(4, 8, 8, 2));
+        VBox form = new VBox(10);
+        form.setPadding(new Insets(2, 10, 6, 2));
 
         nameField.getStyleClass().add("dp-field");
         nameField.setPromptText("Your name");
@@ -172,6 +173,7 @@ public class SettingsOverlay extends StackPane {
 
         Button clearCacheBtn = new Button("Clear Cached Data");
         clearCacheBtn.getStyleClass().add("dp-secondary-btn");
+        clearCacheBtn.setMinWidth(Region.USE_PREF_SIZE);
         clearCacheBtn.setOnAction(e -> {
             int cleared = context.clearAllCaches();
             toastNotifier.accept("Cleared " + cleared + " cached file(s)");
@@ -198,24 +200,28 @@ public class SettingsOverlay extends StackPane {
                 reduceMotionCheck,
                 alertSoundCheck,
                 divider(),
-                clearCacheBtn,
                 aboutBox
         );
 
         ScrollPane scroller = new ScrollPane(form);
         scroller.setFitToWidth(true);
+        scroller.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        scroller.setMinHeight(0);
         VBox.setVgrow(scroller, Priority.ALWAYS);
 
         Region bottomSpacer = new Region();
         HBox.setHgrow(bottomSpacer, Priority.ALWAYS);
         Button cancelBtn = new Button("Cancel");
         cancelBtn.getStyleClass().add("dp-secondary-btn");
+        cancelBtn.setMinWidth(Region.USE_PREF_SIZE);
         cancelBtn.setOnAction(e -> close());
         Button saveBtn = new Button("Save Preferences");
         saveBtn.getStyleClass().add("dp-primary-btn");
+        saveBtn.setMinWidth(Region.USE_PREF_SIZE);
         saveBtn.setOnAction(e -> saveAndClose());
-        HBox footer = new HBox(10, bottomSpacer, cancelBtn, saveBtn);
-        footer.setAlignment(Pos.CENTER_RIGHT);
+        HBox footer = new HBox(10, clearCacheBtn, bottomSpacer, cancelBtn, saveBtn);
+        footer.setPadding(new Insets(4, 0, 0, 0));
+        footer.setAlignment(Pos.CENTER_LEFT);
 
         modal.getChildren().addAll(header, scroller, footer);
         return modal;

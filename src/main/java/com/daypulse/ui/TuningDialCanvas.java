@@ -33,9 +33,12 @@ public class TuningDialCanvas extends StackPane {
     private static final Color TEXT_LIGHT = Color.web("#556075");
     private static final Color NEEDLE_DARK = Color.web("#F472B6");
     private static final Color NEEDLE_LIGHT = Color.web("#BE185D");
+    private static final Color PILL_BG_DARK = Color.rgb(244, 114, 182, 0.22);
+    private static final Color PILL_BG_LIGHT = Color.rgb(190, 24, 93, 0.14);
     private static final Font DIAL_FONT = Font.font("Inter", 10.5);
+    private static final Font PILL_FONT = Font.font("Inter", 10.5);
 
-    private final Canvas canvas = new Canvas(420, 44);
+    private final Canvas canvas = new Canvas(420, 52);
     private final AnimationTimer timer;
 
     private double currentMhz = 94.5;
@@ -48,12 +51,16 @@ public class TuningDialCanvas extends StackPane {
     private boolean activeVisible = false;
 
     public TuningDialCanvas() {
-        setMinHeight(44);
-        setPrefHeight(44);
-        setMaxWidth(Double.MAX_VALUE);
+        setMinSize(0, 52);
+        setPrefHeight(52);
+        setMaxSize(Double.MAX_VALUE, 52);
+        canvas.setManaged(false);
         getChildren().add(canvas);
-        canvas.widthProperty().bind(widthProperty());
-        widthProperty().addListener((o, ov, nv) -> draw());
+        widthProperty().addListener((o, ov, nv) -> {
+            canvas.setWidth(Math.max(1.0, nv.doubleValue()));
+            canvas.setHeight(52);
+            draw();
+        });
 
         timer = new AnimationTimer() {
             @Override
@@ -151,20 +158,31 @@ public class TuningDialCanvas extends StackPane {
             double x = padX + ((mhz - MIN_MHZ) / (MAX_MHZ - MIN_MHZ)) * usableW;
             boolean major = (mhz % 4 == 0);
             gc.setLineWidth(major ? 1.4 : 1.0);
-            gc.strokeLine(x, major ? 6 : 11, x, 20);
+            gc.strokeLine(x, major ? 21 : 25, x, 33);
             if (major) {
-                gc.fillText(String.valueOf(mhz), x, 24);
+                gc.fillText(String.valueOf(mhz), x, 36);
             }
         }
 
         double ratio = Math.max(0.0, Math.min(1.0, (currentMhz - MIN_MHZ) / (MAX_MHZ - MIN_MHZ)));
         double nx = padX + ratio * usableW;
+
+        double pillW = 62.0;
+        double pillH = 16.0;
+        double pillX = Math.max(4.0, Math.min(w - pillW - 4.0, nx - pillW / 2.0));
+        gc.setFill(dark ? PILL_BG_DARK : PILL_BG_LIGHT);
+        gc.fillRoundRect(pillX, 2.0, pillW, pillH, 999, 999);
         gc.setStroke(needleColor);
-        gc.setLineWidth(2.4);
-        gc.strokeLine(nx, 3, nx, 22);
+        gc.setLineWidth(1.0);
+        gc.strokeRoundRect(pillX, 2.0, pillW, pillH, 999, 999);
+
+        gc.setStroke(needleColor);
+        gc.setLineWidth(2.2);
+        gc.strokeLine(nx, pillH + 2.0, nx, 34);
 
         gc.setFill(needleColor);
-        gc.fillOval(nx - 3.5, 1.5, 7, 7);
-        gc.fillText(String.format(Locale.ROOT, "%.1f FM", currentMhz), Math.max(36, Math.min(w - 36, nx)), 29);
+        gc.setFont(PILL_FONT);
+        gc.setTextBaseline(VPos.CENTER);
+        gc.fillText(String.format(Locale.ROOT, "%.1f FM", currentMhz), pillX + pillW / 2.0, 2.0 + pillH / 2.0);
     }
 }

@@ -95,12 +95,10 @@ public class SkyRenderer extends StackPane {
 
     public SkyRenderer() {
         initPools();
+        setMinSize(0, 0);
+        setPrefSize(0, 0);
+        canvas.setManaged(false);
         getChildren().add(canvas);
-        canvas.widthProperty().bind(widthProperty());
-        canvas.heightProperty().bind(heightProperty());
-
-        widthProperty().addListener((o, ov, nv) -> render());
-        heightProperty().addListener((o, ov, nv) -> render());
 
         timer = new AnimationTimer() {
             @Override
@@ -120,6 +118,18 @@ public class SkyRenderer extends StackPane {
                 render();
             }
         };
+    }
+
+    @Override
+    protected void layoutChildren() {
+        double w = Math.max(1.0, getWidth());
+        double h = Math.max(1.0, getHeight());
+        if (Math.abs(canvas.getWidth() - w) > 0.5 || Math.abs(canvas.getHeight() - h) > 0.5) {
+            canvas.setWidth(w);
+            canvas.setHeight(h);
+        }
+        canvas.relocate(0, 0);
+        render();
     }
 
     public void start() {

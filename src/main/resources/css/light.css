@@ -1,7 +1,7 @@
 /* DayPulse Light Theme Tokens (Warm Paper) */
 .root {
     -dp-bg: #F7F4EE;
-    -dp-bg-elevated: rgba(252, 250, 246, 0.94);
+    -dp-bg-elevated: rgba(252, 250, 246, 0.98);
     -dp-glass-top: rgba(255, 255, 255, 0.80);
     -dp-glass-bottom: rgba(255, 255, 255, 0.62);
     -dp-glass-hover: rgba(255, 255, 255, 0.92);

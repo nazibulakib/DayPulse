@@ -50,10 +50,11 @@ public class MiniPlayer extends VBox {
     private boolean syncingVolume = false;
 
     public MiniPlayer(PlayerEngine engine, BooleanSupplier reduceMotion, Runnable onOpenSoundPulse) {
-        super(6);
+        super(4);
+        setMinWidth(USE_PREF_SIZE);
         setMaxWidth(450);
         setMaxHeight(USE_PREF_SIZE);
-        setPadding(new Insets(10, 14, 10, 14));
+        setPadding(new Insets(8, 12, 8, 10));
         getStyleClass().add("dock-pill");
         setVisible(false);
         setManaged(false);
@@ -82,6 +83,8 @@ public class MiniPlayer extends VBox {
         liveBadge.getStyleClass().addAll("chip", "chip-coral");
         liveBadge.setPadding(new Insets(2, 8, 2, 7));
         liveBadge.setAlignment(Pos.CENTER_LEFT);
+        liveBadge.setMinWidth(USE_PREF_SIZE);
+        liveBadge.setMaxWidth(USE_PREF_SIZE);
         liveBadge.getChildren().addAll(liveDot, liveTextLabel);
 
         livePulse = new FadeTransition(Duration.millis(850), liveDot);

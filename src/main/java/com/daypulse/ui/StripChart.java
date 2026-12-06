@@ -45,14 +45,10 @@ public class StripChart extends Pane {
     private Timeline revealTimeline;
 
     public StripChart() {
-        setMinHeight(190);
-        setPrefHeight(205);
+        setMinSize(0, 150);
+        setPrefHeight(162);
+        canvas.setManaged(false);
         getChildren().add(canvas);
-        canvas.widthProperty().bind(widthProperty());
-        canvas.heightProperty().bind(heightProperty());
-
-        widthProperty().addListener((o, ov, nv) -> draw());
-        heightProperty().addListener((o, ov, nv) -> draw());
         revealProgress.addListener((o, ov, nv) -> draw());
 
         setOnMouseMoved(e -> updateHover(e.getX()));
@@ -60,6 +56,16 @@ public class StripChart extends Pane {
             hoveredIndex = -1;
             draw();
         });
+    }
+
+    @Override
+    protected void layoutChildren() {
+        double w = Math.max(1.0, getWidth());
+        double h = Math.max(1.0, getHeight());
+        canvas.setWidth(w);
+        canvas.setHeight(h);
+        canvas.relocate(0, 0);
+        draw();
     }
 
     public void setData(

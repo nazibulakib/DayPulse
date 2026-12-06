@@ -39,6 +39,7 @@ import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TextField;
 import javafx.scene.image.ImageView;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -127,6 +128,7 @@ public class VeriReadModule extends DayPulseModule {
         this.context = context;
         this.context.getEventBus().subscribe(DayPulseEvent.SettingsChanged.class,
                 e -> Platform.runLater(() -> {
+                    renderArticleTextFlow();
                     renderLanguageSignals();
                     if (headlinesListView != null) {
                         headlinesListView.refresh();
@@ -142,12 +144,12 @@ public class VeriReadModule extends DayPulseModule {
 
     @Override
     protected Node buildView() {
-        VBox root = new VBox(14);
+        VBox root = new VBox(12);
         root.setMaxWidth(1120);
-        root.setPadding(new Insets(4, 0, 14, 0));
+        root.setPadding(new Insets(2, 0, 8, 0));
 
         HBox toolbar = buildToolbar();
-        HBox split = new HBox(16, buildHeadlinesColumn(), buildReaderTabsCard());
+        HBox split = new HBox(14, buildHeadlinesColumn(), buildReaderTabsCard());
         split.setAlignment(Pos.TOP_CENTER);
         VBox.setVgrow(split, Priority.ALWAYS);
 
@@ -209,7 +211,8 @@ public class VeriReadModule extends DayPulseModule {
     private HBox buildToolbar() {
         feedSelector = new ComboBox<>();
         feedSelector.getStyleClass().add("dp-combo");
-        feedSelector.setPrefWidth(210);
+        feedSelector.setPrefWidth(225);
+        feedSelector.setMinWidth(190);
         feedSelector.setConverter(new StringConverter<>() {
             @Override
             public String toString(FeedSourceConfig item) {
@@ -233,11 +236,13 @@ public class VeriReadModule extends DayPulseModule {
 
         Button loadUrlBtn = new Button("Extract Article");
         loadUrlBtn.getStyleClass().addAll("dp-primary-btn", "type-12");
+        loadUrlBtn.setMinWidth(Region.USE_PREF_SIZE);
         loadUrlBtn.setOnAction(e -> loadArticleFromUrlAsync(urlField.getText()));
         MotionTokens.installPressScale(loadUrlBtn, () -> context.getMotionSettings().isReduceMotion());
 
         Button refreshFeedsBtn = new Button("Refresh Feeds");
         refreshFeedsBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
+        refreshFeedsBtn.setMinWidth(Region.USE_PREF_SIZE);
         refreshFeedsBtn.setOnAction(e -> loadSelectedFeedsAsync());
 
         HBox bar = new HBox(8, feedSelector, urlField, loadUrlBtn, refreshFeedsBtn);
@@ -249,22 +254,26 @@ public class VeriReadModule extends DayPulseModule {
     private Card buildHeadlinesColumn() {
         Card card = new Card(10);
         card.setPrefWidth(365);
-        card.setMinWidth(330);
+        card.setMinWidth(320);
 
         HBox head = new HBox(8);
         head.setAlignment(Pos.CENTER_LEFT);
         Label title = new Label("Headlines");
         title.getStyleClass().add("type-16");
+        title.setMinWidth(Region.USE_PREF_SIZE);
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         Button sampleBtn = new Button("Offline Sample");
         sampleBtn.getStyleClass().addAll("chip-btn", "type-12");
+        sampleBtn.setMinWidth(Region.USE_PREF_SIZE);
         sampleBtn.setOnAction(e -> loadBuiltInSampleArticle());
         head.getChildren().addAll(title, spacer, sampleBtn);
 
         feedStatusLabel = new Label("Curated RSS feeds (pure XML, never HTML scripts)");
         feedStatusLabel.getStyleClass().addAll("type-12", "text-muted");
         feedStatusLabel.setWrapText(true);
+        feedStatusLabel.setMinHeight(Region.USE_PREF_SIZE);
+        HBox.setHgrow(feedStatusLabel, Priority.ALWAYS);
 
         feedLoadingSpinner = new ProgressIndicator();
         feedLoadingSpinner.setMaxSize(16, 16);
@@ -276,7 +285,9 @@ public class VeriReadModule extends DayPulseModule {
         feedStatusRow.setAlignment(Pos.CENTER_LEFT);
 
         headlinesListView = new ListView<>();
-        headlinesListView.setPrefHeight(480);
+        headlinesListView.setPrefHeight(335);
+        headlinesListView.setMinHeight(210);
+        headlinesListView.setPlaceholder(new Label("No headlines loaded.\nClick Offline Sample or Refresh Feeds."));
         VBox.setVgrow(headlinesListView, Priority.ALWAYS);
         headlinesListView.setCellFactory(lv -> new ListCell<>() {
             @Override
@@ -288,12 +299,15 @@ public class VeriReadModule extends DayPulseModule {
                 } else {
                     Label titleLbl = new Label(item.title());
                     titleLbl.setWrapText(true);
+                    titleLbl.setMinHeight(Region.USE_PREF_SIZE);
                     titleLbl.getStyleClass().add("type-14");
                     String age = TimeUtil.formatRelativeAge(item.publishedAt(), context.getClock().instant());
                     Chip sourceBadge = new Chip(item.sourceName() + " · " + age, "chip-blue", null);
+                    sourceBadge.setMinWidth(Region.USE_PREF_SIZE);
+                    sourceBadge.setMaxWidth(Region.USE_PREF_SIZE);
                     VBox cellBox = new VBox(5, titleLbl, sourceBadge);
                     cellBox.setPadding(new Insets(4, 2, 4, 2));
-                    cellBox.setPrefWidth(305);
+                    cellBox.prefWidthProperty().bind(lv.widthProperty().subtract(34));
                     setGraphic(cellBox);
                 }
             }
@@ -333,13 +347,16 @@ public class VeriReadModule extends DayPulseModule {
         articleTitleLabel = new Label("Select a headline or sample article");
         articleTitleLabel.getStyleClass().addAll("font-serif", "type-20");
         articleTitleLabel.setWrapText(true);
+        articleTitleLabel.setMinHeight(Region.USE_PREF_SIZE);
 
         articleMetaLabel = new Label("");
         articleMetaLabel.getStyleClass().addAll("type-12", "text-muted");
         articleMetaLabel.setWrapText(true);
+        articleMetaLabel.setMinHeight(Region.USE_PREF_SIZE);
 
         openExternalArticleBtn = new Button("Open Source in Browser");
         openExternalArticleBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
+        openExternalArticleBtn.setMinWidth(Region.USE_PREF_SIZE);
         openExternalArticleBtn.setOnAction(e -> {
             if (currentArticle != null) {
                 context.getEventBus().publish(new DayPulseEvent.OpenExternalUrlRequested(
@@ -355,6 +372,7 @@ public class VeriReadModule extends DayPulseModule {
         highlightBannerLabel.getStyleClass().add("type-12");
         clearHighlightBtn = new Button("Clear Highlight");
         clearHighlightBtn.getStyleClass().addAll("chip-btn", "type-12");
+        clearHighlightBtn.setMinWidth(Region.USE_PREF_SIZE);
         clearHighlightBtn.setOnAction(e -> applyAxisHighlight(null));
         HBox highlightBar = new HBox(8, highlightBannerLabel, clearHighlightBtn);
         highlightBar.setAlignment(Pos.CENTER_LEFT);
@@ -457,10 +475,12 @@ public class VeriReadModule extends DayPulseModule {
 
         rsvpPlayPauseBtn = new Button("Play");
         rsvpPlayPauseBtn.getStyleClass().addAll("dp-primary-btn", "type-14");
+        rsvpPlayPauseBtn.setMinWidth(Region.USE_PREF_SIZE);
         rsvpPlayPauseBtn.setOnAction(e -> toggleRsvpPlayback());
 
         Button rewindBtn = new Button("Rewind -10 words");
         rewindBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
+        rewindBtn.setMinWidth(Region.USE_PREF_SIZE);
         rewindBtn.setOnAction(e -> {
             rsvpController.rewindTenWords();
             syncRsvpUi();
@@ -471,7 +491,7 @@ public class VeriReadModule extends DayPulseModule {
         rsvpWpmSlider.setMajorTickUnit(50);
         rsvpWpmSlider.setMinorTickCount(1);
         rsvpWpmSlider.setSnapToTicks(true);
-        rsvpWpmSlider.setPrefWidth(190);
+        rsvpWpmSlider.setPrefWidth(175);
         rsvpWpmSlider.valueProperty().addListener((o, ov, nv) -> {
             int snapped = Math.round(nv.floatValue() / 25.0f) * 25;
             rsvpController.setWpm(snapped);
@@ -481,9 +501,11 @@ public class VeriReadModule extends DayPulseModule {
 
         rsvpWpmLabel = new Label("300 WPM");
         rsvpWpmLabel.getStyleClass().add("type-14");
-        rsvpWpmLabel.setMinWidth(78);
+        rsvpWpmLabel.setMinWidth(Region.USE_PREF_SIZE);
 
-        HBox transport = new HBox(10, rsvpPlayPauseBtn, rewindBtn, new Label("Speed:"), rsvpWpmSlider, rsvpWpmLabel);
+        Label speedLbl = new Label("Speed:");
+        speedLbl.setMinWidth(Region.USE_PREF_SIZE);
+        FlowPane transport = new FlowPane(10, 6, rsvpPlayPauseBtn, rewindBtn, speedLbl, rsvpWpmSlider, rsvpWpmLabel);
         transport.setAlignment(Pos.CENTER_LEFT);
 
         rsvpScrubSlider = new Slider(0, 100, 0);
@@ -708,8 +730,8 @@ public class VeriReadModule extends DayPulseModule {
             return;
         }
         boolean dark = context.resolveActiveThemeMode() == ThemeMode.DARK;
-        Color bodyColor = dark ? Color.rgb(236, 240, 250, 0.92) : Color.rgb(22, 30, 46, 0.92);
-        Color highlightColor = dark ? Color.web("#FBBF24") : Color.web("#D97706");
+        Color bodyColor = dark ? Color.rgb(232, 236, 244, 0.94) : Color.rgb(27, 34, 51, 0.94);
+        Color highlightColor = dark ? Color.web("#FBBF24") : Color.web("#B45309");
 
         Pattern highlightPattern = buildHighlightPattern(highlightedAxis);
         List<String> paragraphs = currentArticle.paragraphs();
@@ -727,6 +749,7 @@ public class VeriReadModule extends DayPulseModule {
         if (pattern == null) {
             Text t = new Text(paragraph);
             t.setFont(Font.font("Inter", 14));
+            t.getStyleClass().add("article-body-text");
             t.setFill(normalColor);
             articleTextFlow.getChildren().add(t);
             return;
@@ -737,6 +760,7 @@ public class VeriReadModule extends DayPulseModule {
             if (m.start() > cursor) {
                 Text pre = new Text(paragraph.substring(cursor, m.start()));
                 pre.setFont(Font.font("Inter", 14));
+                pre.getStyleClass().add("article-body-text");
                 pre.setFill(normalColor);
                 articleTextFlow.getChildren().add(pre);
             }
@@ -750,6 +774,7 @@ public class VeriReadModule extends DayPulseModule {
         if (cursor < paragraph.length()) {
             Text tail = new Text(paragraph.substring(cursor));
             tail.setFont(Font.font("Inter", 14));
+            tail.getStyleClass().add("article-body-text");
             tail.setFill(normalColor);
             articleTextFlow.getChildren().add(tail);
         }

@@ -82,19 +82,32 @@
 }
 
 /* Clean minimalist scrollbars */
-.scroll-pane {
+.scroll-pane,
+.workspace-scroll {
     -fx-background-color: transparent;
     -fx-background: transparent;
     -fx-padding: 0;
+    -fx-border-width: 0;
 }
 
-.scroll-pane > .viewport {
+.scroll-pane > .viewport,
+.workspace-scroll > .viewport,
+.scroll-pane > .corner {
     -fx-background-color: transparent;
 }
 
 .scroll-bar:vertical,
 .scroll-bar:horizontal {
     -fx-background-color: transparent;
+    -fx-padding: 2px;
+}
+
+.scroll-bar:vertical {
+    -fx-pref-width: 10px;
+}
+
+.scroll-bar:horizontal {
+    -fx-pref-height: 10px;
 }
 
 .scroll-bar:vertical .thumb,
@@ -103,9 +116,21 @@
     -fx-background-radius: 999px;
 }
 
+.scroll-bar:vertical .track,
+.scroll-bar:horizontal .track {
+    -fx-background-color: transparent;
+}
+
 .scroll-bar .increment-button,
 .scroll-bar .decrement-button {
     -fx-padding: 0;
     -fx-pref-height: 0;
     -fx-pref-width: 0;
+    -fx-background-color: transparent;
+}
+
+.scroll-bar .increment-arrow,
+.scroll-bar .decrement-arrow {
+    -fx-shape: "";
+    -fx-padding: 0;
 }

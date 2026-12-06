@@ -131,9 +131,9 @@ public class MorningPulseModule extends DayPulseModule {
         rootStack = new StackPane();
         rootStack.setAlignment(Pos.TOP_CENTER);
 
-        VBox outer = new VBox(16);
+        VBox outer = new VBox(12);
         outer.setMaxWidth(1040);
-        outer.setPadding(new Insets(4, 0, 16, 0));
+        outer.setPadding(new Insets(2, 0, 8, 0));
 
         HBox toolbar = buildToolbar();
         loadingBox = buildLoadingView();
@@ -141,16 +141,13 @@ public class MorningPulseModule extends DayPulseModule {
         contentColumn = buildDashboard();
 
         StackPane statePane = new StackPane(contentColumn, loadingBox, errorBox);
+        VBox.setVgrow(statePane, Priority.ALWAYS);
         loadingBox.setVisible(false);
         loadingBox.setManaged(false);
         errorBox.setVisible(false);
         errorBox.setManaged(false);
 
-        ScrollPane scroller = new ScrollPane(statePane);
-        scroller.setFitToWidth(true);
-        VBox.setVgrow(scroller, Priority.ALWAYS);
-
-        outer.getChildren().addAll(toolbar, scroller);
+        outer.getChildren().addAll(toolbar, statePane);
 
         searchDropdown = buildSearchDropdown();
         StackPane.setAlignment(searchDropdown, Pos.TOP_LEFT);
@@ -298,6 +295,7 @@ public class MorningPulseModule extends DayPulseModule {
         updatedLabel.getStyleClass().addAll("type-12", "text-muted");
 
         Button refreshBtn = new Button("Refresh");
+        refreshBtn.setMinWidth(Region.USE_PREF_SIZE);
         refreshBtn.setAccessibleText("Refresh weather forecast");
         refreshBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
         refreshBtn.setOnAction(e -> refresh());
@@ -309,18 +307,18 @@ public class MorningPulseModule extends DayPulseModule {
     }
 
     private VBox buildDashboard() {
-        HBox topRow = new HBox(18, buildHeroCard(), buildCommuteCard());
+        HBox topRow = new HBox(14, buildHeroCard(), buildCommuteCard());
         topRow.setAlignment(Pos.TOP_LEFT);
 
         Card chartCard = buildStripChartCard();
 
-        VBox column = new VBox(18, topRow, chartCard);
+        VBox column = new VBox(12, topRow, chartCard);
         column.setFillWidth(true);
         return column;
     }
 
     private Card buildHeroCard() {
-        Card hero = new Card(14);
+        Card hero = new Card(10);
         HBox.setHgrow(hero, Priority.ALWAYS);
         hero.setMaxWidth(Double.MAX_VALUE);
 
@@ -329,6 +327,9 @@ public class MorningPulseModule extends DayPulseModule {
         skyPhaseChip = new Chip("Daylight", "chip-blue", null);
         aqiChip = new Chip("US AQI --", "chip-mint", Color.web("#6EE7B7"));
         rainAlertChip = new Chip("Rain watch", "chip-blue", null);
+        skyPhaseChip.setMinWidth(Region.USE_PREF_SIZE);
+        aqiChip.setMinWidth(Region.USE_PREF_SIZE);
+        rainAlertChip.setMinWidth(Region.USE_PREF_SIZE);
         rainAlertChip.setVisible(false);
         rainAlertChip.setManaged(false);
         topChips.getChildren().addAll(skyPhaseChip, aqiChip, rainAlertChip);
@@ -339,7 +340,7 @@ public class MorningPulseModule extends DayPulseModule {
         conditionLabel = new Label("Loading conditions...");
         conditionLabel.getStyleClass().addAll("type-20");
 
-        HBox metricsRow = new HBox(18);
+        HBox metricsRow = new HBox(16);
         metricsRow.setAlignment(Pos.CENTER_LEFT);
         pm25Label = new Label("PM2.5: -- µg/m³");
         pm25Label.getStyleClass().addAll("type-12", "text-muted");
@@ -350,6 +351,7 @@ public class MorningPulseModule extends DayPulseModule {
         metricsRow.getChildren().addAll(pm25Label, uvLabel, sunTimesLabel);
 
         moodChip = new Button("Soundtrack mood: Acoustic / Upbeat  ▶");
+        moodChip.setMinWidth(Region.USE_PREF_SIZE);
         moodChip.getStyleClass().addAll("chip-btn", "chip-rose", "type-12");
         moodChip.setStyle("-fx-background-color: -dp-rose-soft; -fx-border-color: transparent; -fx-text-fill: -dp-accent-rose;");
         moodChip.setOnAction(e -> context.getEventBus().publish(
@@ -361,9 +363,9 @@ public class MorningPulseModule extends DayPulseModule {
     }
 
     private Card buildCommuteCard() {
-        Card advisorCard = new Card(12);
+        Card advisorCard = new Card(10);
         advisorCard.setPrefWidth(410);
-        advisorCard.setMinWidth(340);
+        advisorCard.setMinWidth(330);
 
         HBox header = new HBox(10);
         header.setAlignment(Pos.CENTER_LEFT);
@@ -372,6 +374,7 @@ public class MorningPulseModule extends DayPulseModule {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         windowScoreChip = new Chip("Score --", "chip-mint", null);
+        windowScoreChip.setMinWidth(Region.USE_PREF_SIZE);
         header.getChildren().addAll(heading, spacer, windowScoreChip);
 
         windowTimeLabel = new Label("--");
@@ -380,14 +383,15 @@ public class MorningPulseModule extends DayPulseModule {
         windowReasonLabel = new Label("Scanning next 24 hours...");
         windowReasonLabel.getStyleClass().addAll("type-14", "text-muted");
         windowReasonLabel.setWrapText(true);
+        windowReasonLabel.setMinHeight(Region.USE_PREF_SIZE);
 
         Label gearHeading = new Label("Gear Advice");
         gearHeading.getStyleClass().addAll("type-12", "text-muted");
-        gearChipsPane = new FlowPane(8, 8);
+        gearChipsPane = new FlowPane(8, 6);
 
         Label altHeading = new Label("Other Good Windows");
         altHeading.getStyleClass().addAll("type-12", "text-muted");
-        alternativesBox = new VBox(5);
+        alternativesBox = new VBox(4);
 
         advisorCard.getChildren().addAll(
                 header, windowTimeLabel, windowReasonLabel,
@@ -397,16 +401,19 @@ public class MorningPulseModule extends DayPulseModule {
     }
 
     private Card buildStripChartCard() {
-        Card chartCard = new Card(10);
+        Card chartCard = new Card(8);
 
         HBox header = new HBox(14);
         header.setAlignment(Pos.CENTER_LEFT);
         Label title = new Label("Next 24 Hours");
         title.getStyleClass().add("type-16");
+        title.setMinWidth(Region.USE_PREF_SIZE);
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         Label legend = new Label("Amber line: Temp   •   Blue bars: Rain %   •   Bottom band: US AQI");
         legend.getStyleClass().addAll("type-12", "text-muted");
+        legend.setWrapText(true);
+        legend.setMinHeight(Region.USE_PREF_SIZE);
         header.getChildren().addAll(title, spacer, legend);
 
         Label attribution = new Label("Weather & air-quality data by Open-Meteo.com (CC BY 4.0)");

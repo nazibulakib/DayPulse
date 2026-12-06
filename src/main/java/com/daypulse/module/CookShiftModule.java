@@ -153,12 +153,12 @@ public class CookShiftModule extends DayPulseModule {
 
     @Override
     protected Node buildView() {
-        VBox root = new VBox(14);
+        VBox root = new VBox(12);
         root.setMaxWidth(1120);
-        root.setPadding(new Insets(4, 0, 14, 0));
+        root.setPadding(new Insets(2, 0, 8, 0));
 
         HBox toolbar = buildToolbar();
-        HBox split = new HBox(16, buildLeftColumn(), buildRightInspector());
+        HBox split = new HBox(14, buildLeftColumn(), buildRightInspector());
         split.setAlignment(Pos.TOP_CENTER);
         VBox.setVgrow(split, Priority.ALWAYS);
 
@@ -216,15 +216,18 @@ public class CookShiftModule extends DayPulseModule {
 
         Button searchBtn = new Button("Search MealDB");
         searchBtn.getStyleClass().addAll("dp-primary-btn", "type-12");
+        searchBtn.setMinWidth(Region.USE_PREF_SIZE);
         searchBtn.setOnAction(e -> runMealDbSearchAsync(searchOrUrlField.getText()));
         MotionTokens.installPressScale(searchBtn, () -> context.getMotionSettings().isReduceMotion());
 
         Button scrapeBtn = new Button("Scrape URL");
         scrapeBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
+        scrapeBtn.setMinWidth(Region.USE_PREF_SIZE);
         scrapeBtn.setOnAction(e -> runUrlScrapeAsync(searchOrUrlField.getText()));
 
         Button randomBtn = new Button("Surprise Me");
         randomBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
+        randomBtn.setMinWidth(Region.USE_PREF_SIZE);
         randomBtn.setOnAction(e -> runRandomMealAsync());
 
         HBox bar = new HBox(8, searchOrUrlField, searchBtn, scrapeBtn, randomBtn);
@@ -234,15 +237,16 @@ public class CookShiftModule extends DayPulseModule {
     }
 
     private VBox buildLeftColumn() {
-        VBox col = new VBox(12);
-        col.setPrefWidth(390);
-        col.setMinWidth(350);
+        VBox col = new VBox(10);
+        col.setPrefWidth(420);
+        col.setMinWidth(380);
 
         Card catalogCard = new Card(8);
         FlowPane quickChips = new FlowPane(6, 6);
         for (String term : List.of("Arrabiata", "Chicken", "Curry", "Salmon")) {
             Button b = new Button(term);
             b.getStyleClass().addAll("chip-btn", "type-12");
+            b.setMinWidth(Region.USE_PREF_SIZE);
             b.setOnAction(e -> {
                 searchOrUrlField.setText(term);
                 runMealDbSearchAsync(term);
@@ -253,17 +257,34 @@ public class CookShiftModule extends DayPulseModule {
         searchStatusLabel = new Label("Ready offline with starter dishes, or search live via TheMealDB / URL.");
         searchStatusLabel.getStyleClass().addAll("type-12", "text-muted");
         searchStatusLabel.setWrapText(true);
+        searchStatusLabel.setMinHeight(Region.USE_PREF_SIZE);
 
         recipeListView = new ListView<>();
-        recipeListView.setPrefHeight(160);
+        recipeListView.setPrefHeight(164);
+        recipeListView.setMinHeight(136);
+        recipeListView.setPlaceholder(new Label("No recipes loaded yet."));
         recipeListView.setCellFactory(lv -> new ListCell<>() {
+            private final Label titleLbl = new Label();
+            private final Label subLbl = new Label();
+            private final VBox box = new VBox(2, titleLbl, subLbl);
+            {
+                titleLbl.getStyleClass().add("type-14");
+                titleLbl.setStyle("-fx-font-weight: bold;");
+                subLbl.getStyleClass().addAll("type-12", "text-muted");
+                box.setMinWidth(0);
+                box.prefWidthProperty().bind(lv.widthProperty().subtract(34));
+            }
             @Override
             protected void updateItem(Recipe item, boolean empty) {
                 super.updateItem(item, empty);
                 if (empty || item == null) {
+                    setGraphic(null);
                     setText(null);
                 } else {
-                    setText(item.title() + "  ·  " + item.totalMinutes() + "m  [" + item.attribution() + "]");
+                    titleLbl.setText(item.title());
+                    subLbl.setText(item.totalMinutes() + " min  ·  " + item.attribution());
+                    setText(null);
+                    setGraphic(box);
                 }
             }
         });
@@ -275,34 +296,39 @@ public class CookShiftModule extends DayPulseModule {
 
         catalogCard.getChildren().addAll(quickChips, searchStatusLabel, recipeListView);
 
-        Card heroCard = new Card(10);
+        Card heroCard = new Card(8);
         thumbView = new ImageView();
-        thumbView.setFitWidth(76);
-        thumbView.setFitHeight(76);
+        thumbView.setFitWidth(68);
+        thumbView.setFitHeight(68);
         thumbView.setPreserveRatio(false);
         thumbView.setVisible(false);
-        Rectangle clip = new Rectangle(76, 76);
+        Rectangle clip = new Rectangle(68, 68);
         clip.setArcWidth(14);
         clip.setArcHeight(14);
         thumbView.setClip(clip);
 
         thumbHolder = new StackPane(Icons.cookingFlame(), thumbView);
-        thumbHolder.setMinSize(76, 76);
-        thumbHolder.setMaxSize(76, 76);
+        thumbHolder.setMinSize(68, 68);
+        thumbHolder.setMaxSize(68, 68);
         thumbHolder.setStyle("-fx-background-radius: 14px; -fx-background-color: rgba(110, 231, 183, 0.16);");
 
         recipeTitleLabel = new Label("Select a recipe");
         recipeTitleLabel.getStyleClass().addAll("font-serif", "type-20");
         recipeTitleLabel.setWrapText(true);
+        recipeTitleLabel.setMinHeight(Region.USE_PREF_SIZE);
 
         recipeCategoryChip = new Chip("Starter", "chip-mint", null);
         recipeAttributionChip = new Chip("Built-in", "chip-blue", null);
+        recipeCategoryChip.setMinWidth(Region.USE_PREF_SIZE);
+        recipeAttributionChip.setMinWidth(Region.USE_PREF_SIZE);
         FlowPane chipRow = new FlowPane(6, 6, recipeCategoryChip, recipeAttributionChip);
 
         recipeTimeLabel = new Label("Prep -- min  ·  Cook -- min");
         recipeTimeLabel.getStyleClass().addAll("type-12", "text-muted");
+        recipeTimeLabel.setWrapText(true);
+        recipeTimeLabel.setMinHeight(Region.USE_PREF_SIZE);
 
-        VBox titleCol = new VBox(5, recipeTitleLabel, chipRow, recipeTimeLabel);
+        VBox titleCol = new VBox(4, recipeTitleLabel, chipRow, recipeTimeLabel);
         HBox.setHgrow(titleCol, Priority.ALWAYS);
         HBox headRow = new HBox(12, thumbHolder, titleCol);
         headRow.setAlignment(Pos.CENTER_LEFT);
@@ -316,10 +342,11 @@ public class CookShiftModule extends DayPulseModule {
 
         servingsValueLabel = new Label("4 servings");
         servingsValueLabel.getStyleClass().add("type-14");
-        servingsValueLabel.setMinWidth(82);
+        servingsValueLabel.setMinWidth(Region.USE_PREF_SIZE);
 
         unitToggleBtn = new ToggleButton("Units: Imperial");
         unitToggleBtn.getStyleClass().addAll("chip-btn", "type-12");
+        unitToggleBtn.setMinWidth(Region.USE_PREF_SIZE);
         unitToggleBtn.setOnAction(e -> {
             metricUnits = unitToggleBtn.isSelected();
             unitToggleBtn.setText(metricUnits ? "Units: Metric" : "Units: Imperial");
@@ -330,8 +357,9 @@ public class CookShiftModule extends DayPulseModule {
         HBox.setHgrow(servingsSlider, Priority.ALWAYS);
         scaleRow.setAlignment(Pos.CENTER_LEFT);
 
-        Button addToTimelineBtn = new Button("+ Add to Kitchen Timeline");
+        Button addToTimelineBtn = new Button("+ Add to Timeline");
         addToTimelineBtn.getStyleClass().addAll("dp-primary-btn", "type-12");
+        addToTimelineBtn.setMinWidth(Region.USE_PREF_SIZE);
         addToTimelineBtn.setMaxWidth(Double.MAX_VALUE);
         addToTimelineBtn.setOnAction(e -> {
             if (scaledRecipe != null) {
@@ -373,12 +401,20 @@ public class CookShiftModule extends DayPulseModule {
         hint.setWrapText(true);
 
         ingredientListView = new ListView<>();
-        ingredientListView.setPrefHeight(280);
+        ingredientListView.setPrefHeight(225);
+        ingredientListView.setMinHeight(150);
+        VBox.setVgrow(ingredientListView, Priority.ALWAYS);
         ingredientListView.setCellFactory(lv -> new ListCell<>() {
             @Override
             protected void updateItem(Ingredient item, boolean empty) {
                 super.updateItem(item, empty);
-                setText(empty || item == null ? null : item.displayText());
+                if (empty || item == null) {
+                    setText(null);
+                } else {
+                    setText(item.displayText());
+                    setWrapText(true);
+                    prefWidthProperty().bind(lv.widthProperty().subtract(28));
+                }
             }
         });
         ingredientListView.getSelectionModel().selectedItemProperty().addListener((o, ov, nv) -> showSubstitutionsFor(nv));
@@ -398,6 +434,7 @@ public class CookShiftModule extends DayPulseModule {
     private Tab buildStepsAndConverterTab() {
         airFryerModeBtn = new ToggleButton("Air Fryer Mode: Off");
         airFryerModeBtn.getStyleClass().addAll("chip-btn", "type-12");
+        airFryerModeBtn.setMinWidth(Region.USE_PREF_SIZE);
         airFryerModeBtn.setOnAction(e -> {
             boolean on = airFryerModeBtn.isSelected();
             airFryerModeBtn.setText(on ? "Air Fryer Mode: On (-25°F / -20%)" : "Air Fryer Mode: Off");
@@ -405,31 +442,40 @@ public class CookShiftModule extends DayPulseModule {
         });
 
         manualOvenTempField = new TextField("400");
-        manualOvenTempField.setPrefWidth(68);
+        manualOvenTempField.setPrefWidth(64);
         manualOvenTempField.getStyleClass().add("dp-field");
 
         manualOvenScaleCombo = new ComboBox<>(FXCollections.observableArrayList("°F", "°C"));
         manualOvenScaleCombo.getStyleClass().add("dp-combo");
+        manualOvenScaleCombo.setMinWidth(Region.USE_PREF_SIZE);
         manualOvenScaleCombo.setValue("°F");
 
         manualOvenMinField = new TextField("25");
-        manualOvenMinField.setPrefWidth(62);
+        manualOvenMinField.setPrefWidth(58);
         manualOvenMinField.getStyleClass().add("dp-field");
 
         Button convertBtn = new Button("Convert");
         convertBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
+        convertBtn.setMinWidth(Region.USE_PREF_SIZE);
         convertBtn.setOnAction(e -> runManualAirFryerConversion());
 
         manualAirFryerResultLabel = new Label("Air Fryer: 375 °F (190 °C) for 20 min · shake at min 10");
         manualAirFryerResultLabel.getStyleClass().addAll("type-12");
         manualAirFryerResultLabel.setWrapText(true);
+        manualAirFryerResultLabel.setMinHeight(Region.USE_PREF_SIZE);
 
-        HBox converterRow = new HBox(8, airFryerModeBtn, new Label("Oven:"), manualOvenTempField,
-                manualOvenScaleCombo, new Label("Min:"), manualOvenMinField, convertBtn);
+        Label ovenLbl = new Label("Oven:");
+        ovenLbl.setMinWidth(Region.USE_PREF_SIZE);
+        Label minLbl = new Label("Min:");
+        minLbl.setMinWidth(Region.USE_PREF_SIZE);
+        FlowPane converterRow = new FlowPane(8, 6, airFryerModeBtn, ovenLbl, manualOvenTempField,
+                manualOvenScaleCombo, minLbl, manualOvenMinField, convertBtn);
         converterRow.setAlignment(Pos.CENTER_LEFT);
 
         stepsListView = new ListView<>();
-        stepsListView.setPrefHeight(360);
+        stepsListView.setPrefHeight(265);
+        stepsListView.setMinHeight(175);
+        VBox.setVgrow(stepsListView, Priority.ALWAYS);
         stepsListView.setCellFactory(lv -> new ListCell<>() {
             @Override
             protected void updateItem(String item, boolean empty) {
@@ -439,7 +485,7 @@ public class CookShiftModule extends DayPulseModule {
                 } else {
                     setText(item);
                     setWrapText(true);
-                    setPrefWidth(560);
+                    prefWidthProperty().bind(lv.widthProperty().subtract(28));
                 }
             }
         });
@@ -498,6 +544,7 @@ public class CookShiftModule extends DayPulseModule {
 
         Button loadDemoBtn = new Button("Load 2-Dish Pair");
         loadDemoBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
+        loadDemoBtn.setMinWidth(Region.USE_PREF_SIZE);
         loadDemoBtn.setOnAction(e -> {
             timelineDishes.clear();
             timelineDishes.addAll(buildOfflineStarterRecipes());
@@ -506,6 +553,7 @@ public class CookShiftModule extends DayPulseModule {
 
         Button clearTimelineBtn = new Button("Clear Dishes");
         clearTimelineBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
+        clearTimelineBtn.setMinWidth(Region.USE_PREF_SIZE);
         clearTimelineBtn.setOnAction(e -> {
             timelineDishes.clear();
             timelineRunner.reset();
@@ -514,10 +562,12 @@ public class CookShiftModule extends DayPulseModule {
 
         timelineStartBtn = new Button("Start Timeline");
         timelineStartBtn.getStyleClass().addAll("dp-primary-btn", "type-12");
+        timelineStartBtn.setMinWidth(Region.USE_PREF_SIZE);
         timelineStartBtn.setOnAction(e -> toggleTimelineRunning());
 
         Button resetBtn = new Button("Reset");
         resetBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
+        resetBtn.setMinWidth(Region.USE_PREF_SIZE);
         resetBtn.setOnAction(e -> {
             timelineRunner.reset();
             lastTickSecMark = -1L;
@@ -527,9 +577,10 @@ public class CookShiftModule extends DayPulseModule {
 
         Button testAdvanceBtn = new Button("+1m Step");
         testAdvanceBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
+        testAdvanceBtn.setMinWidth(Region.USE_PREF_SIZE);
         testAdvanceBtn.setOnAction(e -> advanceTimelineForDemo(60));
 
-        HBox controls = new HBox(8, timelineStartBtn, resetBtn, testAdvanceBtn, loadDemoBtn, clearTimelineBtn);
+        FlowPane controls = new FlowPane(8, 6, timelineStartBtn, resetBtn, testAdvanceBtn, loadDemoBtn, clearTimelineBtn);
         controls.setAlignment(Pos.CENTER_LEFT);
 
         timelineStatusLabel = new Label("Add dishes to align every step to a simultaneous finish.");

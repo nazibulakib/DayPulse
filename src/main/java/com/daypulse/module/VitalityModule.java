@@ -137,18 +137,16 @@ public class VitalityModule extends DayPulseModule {
         loadChimeClip();
         ensureTodayLogsLoaded();
 
-        VBox content = new VBox(16);
-        content.setMaxWidth(1060);
-        content.setPadding(new Insets(4, 0, 16, 0));
+        VBox content = new VBox(12);
+        content.setMaxWidth(1080);
+        content.setPadding(new Insets(2, 0, 8, 0));
 
-        HBox columns = new HBox(18, buildCaffeineSection(), buildFocusCard());
+        HBox columns = new HBox(16, buildCaffeineSection(), buildFocusCard());
         columns.setAlignment(Pos.TOP_LEFT);
 
         content.getChildren().add(columns);
 
-        ScrollPane scroller = new ScrollPane(content);
-        scroller.setFitToWidth(true);
-        StackPane wrapper = new StackPane(scroller);
+        StackPane wrapper = new StackPane(content);
         wrapper.setAlignment(Pos.TOP_CENTER);
         return wrapper;
     }
@@ -193,7 +191,7 @@ public class VitalityModule extends DayPulseModule {
     }
 
     private VBox buildCaffeineSection() {
-        VBox col = new VBox(16);
+        VBox col = new VBox(12);
         HBox.setHgrow(col, Priority.ALWAYS);
         col.setMaxWidth(Double.MAX_VALUE);
 
@@ -205,7 +203,7 @@ public class VitalityModule extends DayPulseModule {
     }
 
     private Card buildLoggerAndSummaryCard() {
-        Card card = new Card(12);
+        Card card = new Card(10);
 
         HBox topRow = new HBox(12);
         topRow.setAlignment(Pos.CENTER_LEFT);
@@ -239,12 +237,13 @@ public class VitalityModule extends DayPulseModule {
         List<Beverage> catalog = context.getBeverageCatalog().loadCatalog();
         beverageCombo = new ComboBox<>(FXCollections.observableArrayList(catalog));
         beverageCombo.getStyleClass().add("dp-combo");
-        beverageCombo.setPrefWidth(195);
+        beverageCombo.setPrefWidth(180);
+        beverageCombo.setMinWidth(140);
         beverageCombo.setValue(catalog.get(0));
 
         mgField = new TextField(String.valueOf(Math.round(catalog.get(0).getDefaultCaffeineMg())));
         mgField.getStyleClass().add("dp-field");
-        mgField.setPrefWidth(78);
+        mgField.setPrefWidth(70);
         mgField.setPromptText("mg");
 
         beverageCombo.setOnAction(e -> {
@@ -259,28 +258,35 @@ public class VitalityModule extends DayPulseModule {
 
         timeOptionCombo = new ComboBox<>();
         timeOptionCombo.getStyleClass().add("dp-combo");
-        timeOptionCombo.setPrefWidth(120);
+        timeOptionCombo.setPrefWidth(110);
+        timeOptionCombo.setMinWidth(95);
         refreshTimeOptions();
 
         Button logBtn = new Button("Log Drink");
         logBtn.getStyleClass().add("dp-primary-btn");
+        logBtn.setMinWidth(Region.USE_PREF_SIZE);
         logBtn.setOnAction(e -> handleLogDrink());
         MotionTokens.installPressScale(logBtn, () -> context.getMotionSettings().isReduceMotion());
 
-        HBox logRow = new HBox(8, beverageCombo, mgField, new Label("mg"), timeOptionCombo, logBtn);
+        Label mgSuffix = new Label("mg");
+        mgSuffix.setMinWidth(Region.USE_PREF_SIZE);
+        HBox logRow = new HBox(8, beverageCombo, mgField, mgSuffix, timeOptionCombo, logBtn);
         logRow.setAlignment(Pos.CENTER_LEFT);
 
         whatIfCheck = new CheckBox("Preview \"If I have another\" right now (dashed curve)");
         whatIfCheck.getStyleClass().add("dp-check");
+        whatIfCheck.setWrapText(true);
+        whatIfCheck.setMinHeight(Region.USE_PREF_SIZE);
         whatIfCheck.setOnAction(e -> refreshCurve(false));
 
-        loggedDrinksPane = new FlowPane(8, 8);
+        loggedDrinksPane = new FlowPane(8, 6);
 
         Label disclaimer = new Label(
                 "Educational estimate, not medical advice. Absorption simplified as instant; "
                         + "400 mg/day is a commonly cited guideline for healthy adults.");
         disclaimer.getStyleClass().addAll("type-12", "text-subtle");
         disclaimer.setWrapText(true);
+        disclaimer.setMinHeight(Region.USE_PREF_SIZE);
 
         card.getChildren().addAll(
                 topRow, guidelineRow, logRow, whatIfCheck, loggedDrinksPane, disclaimer);
@@ -318,9 +324,9 @@ public class VitalityModule extends DayPulseModule {
     }
 
     private Card buildFocusCard() {
-        Card card = new Card(14);
-        card.setPrefWidth(360);
-        card.setMinWidth(320);
+        Card card = new Card(10);
+        card.setPrefWidth(390);
+        card.setMinWidth(350);
 
         HBox header = new HBox(10);
         header.setAlignment(Pos.CENTER_LEFT);
@@ -333,11 +339,13 @@ public class VitalityModule extends DayPulseModule {
         sprint25Btn = new ToggleButton("25m");
         sprint25Btn.setToggleGroup(sprintGroup);
         sprint25Btn.setSelected(true);
+        sprint25Btn.setMinWidth(Region.USE_PREF_SIZE);
         sprint25Btn.getStyleClass().add("chip-btn");
         sprint25Btn.setOnAction(e -> selectSprintDuration(25));
 
         sprint50Btn = new ToggleButton("50m");
         sprint50Btn.setToggleGroup(sprintGroup);
+        sprint50Btn.setMinWidth(Region.USE_PREF_SIZE);
         sprint50Btn.getStyleClass().add("chip-btn");
         sprint50Btn.setOnAction(e -> selectSprintDuration(50));
 
@@ -345,15 +353,17 @@ public class VitalityModule extends DayPulseModule {
 
         StackPane ringHolder = new StackPane(focusRing);
         ringHolder.setAlignment(Pos.CENTER);
-        ringHolder.setPadding(new Insets(4, 0, 4, 0));
+        ringHolder.setPadding(new Insets(2, 0, 2, 0));
 
         startPauseBtn = new Button("Start Sprint");
         startPauseBtn.getStyleClass().add("dp-primary-btn");
+        startPauseBtn.setMinWidth(Region.USE_PREF_SIZE);
         startPauseBtn.setOnAction(e -> toggleFocusTimer());
         MotionTokens.installPressScale(startPauseBtn, () -> context.getMotionSettings().isReduceMotion());
 
         resetTimerBtn = new Button("Reset");
         resetTimerBtn.getStyleClass().add("dp-secondary-btn");
+        resetTimerBtn.setMinWidth(Region.USE_PREF_SIZE);
         resetTimerBtn.setOnAction(e -> {
             focusTimer.reset();
             context.getPlayerEngine().setSustainedAttenuation(1.0);
@@ -362,6 +372,7 @@ public class VitalityModule extends DayPulseModule {
 
         skipBreakBtn = new Button("Skip Break");
         skipBreakBtn.getStyleClass().add("dp-secondary-btn");
+        skipBreakBtn.setMinWidth(Region.USE_PREF_SIZE);
         skipBreakBtn.setVisible(false);
         skipBreakBtn.setManaged(false);
         skipBreakBtn.setOnAction(e -> {
@@ -376,25 +387,32 @@ public class VitalityModule extends DayPulseModule {
         breakReminderLabel = new Label("");
         breakReminderLabel.getStyleClass().addAll("type-12", "text-muted");
         breakReminderLabel.setWrapText(true);
+        breakReminderLabel.setMinHeight(Region.USE_PREF_SIZE);
         breakReminderLabel.setVisible(false);
         breakReminderLabel.setManaged(false);
 
         outdoorSlotSuggestionLabel = new Label("Morning Pulse tip: run a sprint before your best outdoor window.");
         outdoorSlotSuggestionLabel.getStyleClass().addAll("type-12", "text-muted");
         outdoorSlotSuggestionLabel.setWrapText(true);
+        outdoorSlotSuggestionLabel.setMinHeight(Region.USE_PREF_SIZE);
 
         playFocusMusicCheck = new CheckBox("Play focus radio when sprint starts");
         playFocusMusicCheck.getStyleClass().addAll("dp-check", "type-12");
+        playFocusMusicCheck.setWrapText(true);
+        playFocusMusicCheck.setMinHeight(Region.USE_PREF_SIZE);
         focusRadioChoiceCombo = new ComboBox<>(FXCollections.observableArrayList(
                 "Mood Match (Focus)", "Preset 1", "Preset 2", "Preset 3", "Preset 4", "Preset 5", "Preset 6"));
         focusRadioChoiceCombo.getStyleClass().add("dp-combo");
+        focusRadioChoiceCombo.setMinWidth(Region.USE_PREF_SIZE);
+        focusRadioChoiceCombo.setMaxWidth(Double.MAX_VALUE);
         focusRadioChoiceCombo.setValue("Mood Match (Focus)");
         focusRadioChoiceCombo.setAccessibleText("Focus sprint radio source");
-        HBox focusRadioRow = new HBox(8, playFocusMusicCheck, focusRadioChoiceCombo);
-        focusRadioRow.setAlignment(Pos.CENTER_LEFT);
+        VBox focusRadioRow = new VBox(6, playFocusMusicCheck, focusRadioChoiceCombo);
 
         lowerBreakMusicCheck = new CheckBox("Lower radio volume during breaks");
         lowerBreakMusicCheck.getStyleClass().addAll("dp-check", "type-12");
+        lowerBreakMusicCheck.setWrapText(true);
+        lowerBreakMusicCheck.setMinHeight(Region.USE_PREF_SIZE);
         lowerBreakMusicCheck.setSelected(true);
         lowerBreakMusicCheck.selectedProperty().addListener((o, ov, selected) -> {
             if (focusTimer.getPhase().isBreak()) {

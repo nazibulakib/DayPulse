@@ -79,12 +79,14 @@ public class OnboardingOverlay extends StackPane {
     }
 
     private VBox buildCard() {
-        VBox card = new VBox(16);
+        VBox card = new VBox(12);
         card.setMaxWidth(500);
         card.setMaxHeight(USE_PREF_SIZE);
         card.getStyleClass().add("modal-card");
 
         Chip welcomeChip = new Chip("Welcome to DayPulse", "chip-amber", null);
+        welcomeChip.setMinWidth(USE_PREF_SIZE);
+        welcomeChip.setMaxWidth(USE_PREF_SIZE);
         Label title = new Label("Set up your daily rhythm");
         title.getStyleClass().addAll("font-serif", "type-28");
         Label subtitle = new Label("Everything stays local in ~/.daypulse/. You can change these anytime in Settings.");

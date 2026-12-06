@@ -78,7 +78,9 @@ public class DevDemoPanel extends VBox {
         HBox header = new HBox(10);
         header.setAlignment(Pos.CENTER_LEFT);
         Chip badge = new Chip("Dev / Demo", "chip-violet", null);
+        badge.setMinWidth(USE_PREF_SIZE);
         Label shortcut = new Label("Ctrl+Shift+D");
+        shortcut.setMinWidth(USE_PREF_SIZE);
         shortcut.getStyleClass().addAll("type-12", "text-muted");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
@@ -105,6 +107,7 @@ public class DevDemoPanel extends VBox {
         timeCombo.setOnAction(e -> pushOverrides());
 
         offlineCheck.getStyleClass().add("dp-check");
+        offlineCheck.setWrapText(true);
         offlineCheck.setOnAction(e -> pushOverrides());
 
         Button resetBtn = new Button("Reset to Live Conditions");

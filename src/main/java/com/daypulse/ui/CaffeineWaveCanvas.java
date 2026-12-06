@@ -50,14 +50,10 @@ public class CaffeineWaveCanvas extends Pane {
     private Timeline revealTimeline;
 
     public CaffeineWaveCanvas() {
-        setMinHeight(240);
-        setPrefHeight(265);
+        setMinSize(0, 180);
+        setPrefHeight(195);
+        canvas.setManaged(false);
         getChildren().add(canvas);
-        canvas.widthProperty().bind(widthProperty());
-        canvas.heightProperty().bind(heightProperty());
-
-        widthProperty().addListener((o, ov, nv) -> draw());
-        heightProperty().addListener((o, ov, nv) -> draw());
         reveal.addListener((o, ov, nv) -> draw());
 
         setOnMouseMoved(e -> updateHover(e.getX()));
@@ -65,6 +61,16 @@ public class CaffeineWaveCanvas extends Pane {
             hoveredIndex = -1;
             draw();
         });
+    }
+
+    @Override
+    protected void layoutChildren() {
+        double w = Math.max(1.0, getWidth());
+        double h = Math.max(1.0, getHeight());
+        canvas.setWidth(w);
+        canvas.setHeight(h);
+        canvas.relocate(0, 0);
+        draw();
     }
 
     public void setWaveData(
