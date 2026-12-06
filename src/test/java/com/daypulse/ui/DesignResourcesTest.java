@@ -27,6 +27,7 @@ class DesignResourcesTest {
             "/fonts/SourceSerif4-Semibold.ttf",
             "/fonts/SourceSerif4-Bold.ttf",
             "/fonts/SourceSerif4-OFL.txt",
+            "/licenses/LUCIDE_LICENSE.txt",
             "/images/icon/daypulse-icon.png",
             "/images/icon/daypulse-icon.svg",
             "/data/beverages.json",

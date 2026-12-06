@@ -8,6 +8,7 @@ import com.daypulse.core.Settings;
 import com.daypulse.core.StreakState;
 import com.daypulse.core.ThemeMode;
 import com.daypulse.core.ThemePreference;
+import com.daypulse.module.ControlsGalleryOverlay;
 import com.daypulse.module.DevDemoPanel;
 import com.daypulse.module.DigestOverlay;
 import com.daypulse.module.OnboardingOverlay;
@@ -84,6 +85,7 @@ public class ShellController {
     private final DigestOverlay digestOverlay;
     private final SettingsOverlay settingsOverlay;
     private final DevDemoPanel devDemoPanel;
+    private final ControlsGalleryOverlay controlsGallery;
     private final PerfHudOverlay perfHud = new PerfHudOverlay();
     private final OnboardingOverlay onboardingOverlay;
     private AutopilotBenchmark autopilot;
@@ -132,10 +134,12 @@ public class ShellController {
         this.digestOverlay.setOnCloseCallback(() -> dock.setDigestOpen(false));
 
         this.settingsOverlay = new SettingsOverlay(context, msg -> toast.show(msg, isReduceMotion()));
+        this.controlsGallery = new ControlsGalleryOverlay(context);
         this.devDemoPanel = new DevDemoPanel(
                 context,
                 perfHud::toggle,
-                () -> startAutopilotBenchmark(false));
+                () -> startAutopilotBenchmark(false),
+                this::openControlsGallery);
         this.onboardingOverlay = new OnboardingOverlay(context, () ->
                 toast.show("Welcome to DayPulse", isReduceMotion()));
 
@@ -158,6 +162,11 @@ public class ShellController {
     public void attachShortcuts(Scene scene) {
         scene.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
             if (event.getCode() == KeyCode.ESCAPE) {
+                if (controlsGallery.isVisible()) {
+                    controlsGallery.close();
+                    event.consume();
+                    return;
+                }
                 if (settingsOverlay.isOpen()) {
                     settingsOverlay.close();
                     event.consume();
@@ -183,6 +192,11 @@ public class ShellController {
                 }
                 if (event.getCode() == KeyCode.F && event.isShiftDown()) {
                     perfHud.toggle();
+                    event.consume();
+                    return;
+                }
+                if (event.getCode() == KeyCode.G && event.isShiftDown()) {
+                    controlsGallery.toggle();
                     event.consume();
                     return;
                 }
@@ -266,6 +280,11 @@ public class ShellController {
         context.getPlayerEngine().shutdown();
     }
 
+    private void openControlsGallery() {
+        devDemoPanel.close();
+        controlsGallery.open();
+    }
+
     private void buildLayout() {
         mainChrome.setMinSize(0, 0);
         mainChrome.setPadding(new Insets(14, 24, 18, 24));
@@ -300,6 +319,7 @@ public class ShellController {
                 skyPane,
                 mainChrome,
                 devDemoPanel,
+                controlsGallery,
                 perfHud,
                 digestOverlay,
                 settingsOverlay,

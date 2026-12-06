@@ -32,15 +32,25 @@ public class DevDemoPanel extends VBox {
     private final CheckBox offlineCheck = new CheckBox("Simulate Offline (forces cache fallback)");
     private final Runnable onTogglePerfHud;
     private final Runnable onStartAutopilot;
+    private final Runnable onOpenControlsGallery;
 
     private boolean updatingFromModel = false;
     private boolean open = false;
 
     public DevDemoPanel(AppContext context, Runnable onTogglePerfHud, Runnable onStartAutopilot) {
+        this(context, onTogglePerfHud, onStartAutopilot, null);
+    }
+
+    public DevDemoPanel(
+            AppContext context,
+            Runnable onTogglePerfHud,
+            Runnable onStartAutopilot,
+            Runnable onOpenControlsGallery) {
         super(10);
         this.context = context;
         this.onTogglePerfHud = onTogglePerfHud;
         this.onStartAutopilot = onStartAutopilot;
+        this.onOpenControlsGallery = onOpenControlsGallery;
 
         getStyleClass().add("dev-panel");
         setMaxWidth(350);
@@ -140,6 +150,15 @@ public class DevDemoPanel extends VBox {
             }
         });
 
+        Button galleryBtn = new Button("Control Kit Gallery (Ctrl+Shift+G)");
+        galleryBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
+        galleryBtn.setMaxWidth(Double.MAX_VALUE);
+        galleryBtn.setOnAction(e -> {
+            if (onOpenControlsGallery != null) {
+                onOpenControlsGallery.run();
+            }
+        });
+
         getChildren().addAll(
                 header,
                 labeled("Weather Condition", weatherCombo),
@@ -148,7 +167,8 @@ public class DevDemoPanel extends VBox {
                 offlineCheck,
                 resetBtn,
                 perfHudBtn,
-                autopilotBtn
+                autopilotBtn,
+                galleryBtn
         );
     }
 

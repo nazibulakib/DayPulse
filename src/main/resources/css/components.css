@@ -248,6 +248,7 @@
 .dp-combo:focused {
     -fx-border-color: -dp-focus-ring;
     -fx-border-width: 1.5px;
+    -fx-effect: dropshadow(gaussian, -dp-focus-ring, 8, 0.22, 0, 0);
 }
 
 .dp-combo .list-cell {
@@ -438,4 +439,540 @@
     -fx-font-weight: bold;
     -fx-background-radius: 10px;
     -fx-padding: 6px 10px;
+}
+
+/* =====================================================================
+   Phase 11 Step B: Modern Control Kit (Theme-tokenized Dark/Light)
+   ===================================================================== */
+
+/* SVG Lucide Icons */
+.svg-icon-stroke {
+    -fx-stroke: -dp-text;
+    -fx-fill: transparent;
+}
+
+.svg-icon-filled {
+    -fx-fill: -dp-text;
+    -fx-stroke: transparent;
+}
+
+/* IconButton */
+.dp-icon-button {
+    -fx-background-color: -dp-glass-bottom;
+    -fx-border-color: -dp-border;
+    -fx-border-width: 1px;
+    -fx-background-radius: 999px;
+    -fx-border-radius: 999px;
+    -fx-min-width: 32px;
+    -fx-min-height: 32px;
+    -fx-pref-width: 32px;
+    -fx-pref-height: 32px;
+    -fx-padding: 6px;
+    -fx-cursor: hand;
+}
+
+.dp-icon-button:hover {
+    -fx-background-color: -dp-glass-hover;
+    -fx-border-color: -dp-border-strong;
+    -fx-effect: dropshadow(gaussian, -dp-shadow-sm, 8, 0.0, 0, 2);
+}
+
+.dp-icon-button:focused {
+    -fx-border-color: -dp-focus-ring;
+    -fx-border-width: 1.5px;
+}
+
+.dp-icon-button:disabled {
+    -fx-opacity: 0.42;
+    -fx-cursor: default;
+}
+
+.dp-icon-button-active {
+    -fx-background-color: -dp-rose-soft;
+    -fx-border-color: -dp-accent-rose;
+}
+
+.dp-icon-button-active .svg-icon-stroke {
+    -fx-stroke: -dp-accent-rose;
+}
+
+.dp-icon-button-active .svg-icon-filled {
+    -fx-fill: -dp-accent-rose;
+}
+
+.dp-icon-ripple {
+    -fx-fill: -dp-glass-hover;
+    -fx-stroke: -dp-border-strong;
+    -fx-stroke-width: 1px;
+}
+
+/* ModernSlider & RangeSlider */
+.modern-slider,
+.range-slider {
+    -fx-cursor: hand;
+}
+
+.modern-slider:disabled,
+.range-slider:disabled {
+    -fx-opacity: 0.46;
+    -fx-cursor: default;
+}
+
+.ms-track {
+    -fx-background-color: -dp-border-strong;
+    -fx-background-radius: 999px;
+}
+
+.ms-fill {
+    -fx-background-color: linear-gradient(to right, derive(-dp-accent-amber, -12%), -dp-accent-amber);
+    -fx-background-radius: 999px;
+}
+
+.modern-slider:vertical .ms-fill {
+    -fx-background-color: linear-gradient(to top, derive(-dp-accent-amber, -12%), -dp-accent-amber);
+}
+
+.ms-zero-line {
+    -fx-background-color: -dp-text-subtle;
+    -fx-background-radius: 999px;
+}
+
+.ms-thumb {
+    -fx-background-color: -dp-bg-elevated;
+    -fx-border-color: -dp-accent-amber;
+    -fx-border-width: 2.5px;
+    -fx-background-radius: 999px;
+    -fx-border-radius: 999px;
+    -fx-effect: dropshadow(gaussian, -dp-shadow-sm, 6, 0.0, 0, 2);
+}
+
+.modern-slider:focused .ms-thumb,
+.range-slider:focused .ms-thumb {
+    -fx-border-color: -dp-focus-ring;
+    -fx-effect: dropshadow(gaussian, -dp-focus-ring, 8, 0.28, 0, 0);
+}
+
+.ms-thumb-glow {
+    -fx-background-color: -dp-amber-soft;
+    -fx-background-radius: 999px;
+}
+
+.ms-bubble {
+    -fx-background-color: -dp-bg-elevated;
+    -fx-border-color: -dp-border-strong;
+    -fx-border-width: 1px;
+    -fx-background-radius: 8px;
+    -fx-border-radius: 8px;
+    -fx-padding: 3px 8px;
+    -fx-effect: dropshadow(gaussian, -dp-shadow-md, 10, 0.0, 0, 3);
+}
+
+.ms-bubble-label {
+    -fx-text-fill: -dp-text;
+    -fx-font-weight: bold;
+}
+
+.ms-tick {
+    -fx-background-color: -dp-border-strong;
+}
+
+.ms-tick-label {
+    -fx-text-fill: -dp-text-subtle;
+    -fx-font-size: 0.786em;
+}
+
+/* Slider / ProgressRing / Tabs / Toggle Accent Variants */
+.slider-accent-blue .ms-fill {
+    -fx-background-color: linear-gradient(to right, derive(-dp-accent-blue, -12%), -dp-accent-blue);
+}
+.modern-slider.slider-accent-blue:vertical .ms-fill {
+    -fx-background-color: linear-gradient(to top, derive(-dp-accent-blue, -12%), -dp-accent-blue);
+}
+.slider-accent-blue .ms-thumb { -fx-border-color: -dp-accent-blue; }
+.slider-accent-blue .ms-thumb-glow { -fx-background-color: -dp-blue-soft; }
+
+.slider-accent-mint .ms-fill {
+    -fx-background-color: linear-gradient(to right, derive(-dp-accent-mint, -12%), -dp-accent-mint);
+}
+.modern-slider.slider-accent-mint:vertical .ms-fill {
+    -fx-background-color: linear-gradient(to top, derive(-dp-accent-mint, -12%), -dp-accent-mint);
+}
+.slider-accent-mint .ms-thumb { -fx-border-color: -dp-accent-mint; }
+.slider-accent-mint .ms-thumb-glow { -fx-background-color: -dp-mint-soft; }
+
+.slider-accent-coral .ms-fill {
+    -fx-background-color: linear-gradient(to right, derive(-dp-accent-coral, -12%), -dp-accent-coral);
+}
+.modern-slider.slider-accent-coral:vertical .ms-fill {
+    -fx-background-color: linear-gradient(to top, derive(-dp-accent-coral, -12%), -dp-accent-coral);
+}
+.slider-accent-coral .ms-thumb { -fx-border-color: -dp-accent-coral; }
+.slider-accent-coral .ms-thumb-glow { -fx-background-color: -dp-coral-soft; }
+
+.slider-accent-violet .ms-fill {
+    -fx-background-color: linear-gradient(to right, derive(-dp-accent-violet, -12%), -dp-accent-violet);
+}
+.modern-slider.slider-accent-violet:vertical .ms-fill {
+    -fx-background-color: linear-gradient(to top, derive(-dp-accent-violet, -12%), -dp-accent-violet);
+}
+.slider-accent-violet .ms-thumb { -fx-border-color: -dp-accent-violet; }
+.slider-accent-violet .ms-thumb-glow { -fx-background-color: -dp-violet-soft; }
+
+.slider-accent-rose .ms-fill {
+    -fx-background-color: linear-gradient(to right, derive(-dp-accent-rose, -12%), -dp-accent-rose);
+}
+.modern-slider.slider-accent-rose:vertical .ms-fill {
+    -fx-background-color: linear-gradient(to top, derive(-dp-accent-rose, -12%), -dp-accent-rose);
+}
+.slider-accent-rose .ms-thumb { -fx-border-color: -dp-accent-rose; }
+.slider-accent-rose .ms-thumb-glow { -fx-background-color: -dp-rose-soft; }
+
+/* ToggleSwitch */
+.toggle-switch {
+    -fx-cursor: hand;
+    -fx-padding: 2px;
+}
+
+.toggle-switch:disabled {
+    -fx-opacity: 0.46;
+    -fx-cursor: default;
+}
+
+.toggle-switch-track {
+    -fx-background-color: -dp-border-strong;
+    -fx-border-color: -dp-border;
+    -fx-border-width: 1px;
+    -fx-background-radius: 999px;
+    -fx-border-radius: 999px;
+}
+
+.toggle-switch:selected .toggle-switch-track {
+    -fx-background-color: -dp-accent-amber;
+    -fx-border-color: transparent;
+}
+.toggle-switch.slider-accent-blue:selected .toggle-switch-track { -fx-background-color: -dp-accent-blue; }
+.toggle-switch.slider-accent-mint:selected .toggle-switch-track { -fx-background-color: -dp-accent-mint; }
+.toggle-switch.slider-accent-coral:selected .toggle-switch-track { -fx-background-color: -dp-accent-coral; }
+.toggle-switch.slider-accent-violet:selected .toggle-switch-track { -fx-background-color: -dp-accent-violet; }
+.toggle-switch.slider-accent-rose:selected .toggle-switch-track { -fx-background-color: -dp-accent-rose; }
+
+.toggle-switch:focused .toggle-switch-track {
+    -fx-border-color: -dp-focus-ring;
+    -fx-border-width: 1.5px;
+}
+
+.toggle-switch-halo {
+    -fx-background-color: transparent;
+    -fx-background-radius: 999px;
+}
+
+.toggle-switch:hover .toggle-switch-halo,
+.toggle-switch:focused .toggle-switch-halo {
+    -fx-background-color: -dp-glass-hover;
+}
+
+.toggle-switch-thumb {
+    -fx-background-color: -dp-bg-elevated;
+    -fx-border-color: -dp-border-strong;
+    -fx-border-width: 1px;
+    -fx-background-radius: 999px;
+    -fx-border-radius: 999px;
+    -fx-effect: dropshadow(gaussian, -dp-shadow-sm, 4, 0.0, 0, 1);
+}
+
+.toggle-switch:selected .toggle-switch-thumb {
+    -fx-background-color: -dp-primary-btn-text;
+    -fx-border-color: transparent;
+}
+
+.toggle-switch-label {
+    -fx-text-fill: -dp-text;
+}
+
+/* SegmentedControl */
+.segmented-control {
+    -fx-background-color: -dp-glass-bottom;
+    -fx-border-color: -dp-border;
+    -fx-border-width: 1px;
+    -fx-background-radius: 12px;
+    -fx-border-radius: 12px;
+    -fx-padding: 3px;
+}
+
+.segmented-control:focused {
+    -fx-border-color: -dp-focus-ring;
+    -fx-border-width: 1.5px;
+}
+
+.segmented-control:disabled {
+    -fx-opacity: 0.48;
+}
+
+.segmented-indicator {
+    -fx-background-color: -dp-glass-strong;
+    -fx-border-color: -dp-accent-amber;
+    -fx-border-width: 1px;
+    -fx-background-radius: 9px;
+    -fx-border-radius: 9px;
+    -fx-effect: dropshadow(gaussian, -dp-shadow-sm, 6, 0.0, 0, 1);
+}
+
+.segmented-control.slider-accent-blue .segmented-indicator { -fx-border-color: -dp-accent-blue; }
+.segmented-control.slider-accent-mint .segmented-indicator { -fx-border-color: -dp-accent-mint; }
+.segmented-control.slider-accent-coral .segmented-indicator { -fx-border-color: -dp-accent-coral; }
+.segmented-control.slider-accent-violet .segmented-indicator { -fx-border-color: -dp-accent-violet; }
+.segmented-control.slider-accent-rose .segmented-indicator { -fx-border-color: -dp-accent-rose; }
+
+.segmented-item {
+    -fx-background-color: transparent;
+    -fx-text-fill: -dp-text-muted;
+    -fx-background-radius: 9px;
+    -fx-padding: 6px 12px;
+    -fx-cursor: hand;
+}
+
+.segmented-item:hover {
+    -fx-text-fill: -dp-text;
+}
+
+.segmented-item .svg-icon-stroke {
+    -fx-stroke: -dp-text-muted;
+}
+
+.segmented-item-active {
+    -fx-text-fill: -dp-text;
+    -fx-font-weight: bold;
+}
+
+.segmented-item-active .svg-icon-stroke {
+    -fx-stroke: -dp-text;
+}
+
+/* AnimatedTabs */
+.animated-tabs-bar {
+    -fx-border-color: transparent transparent -dp-border transparent;
+    -fx-border-width: 0 0 1px 0;
+    -fx-padding: 0 2px 6px 2px;
+}
+
+.animated-tabs:focused .animated-tabs-header {
+    -fx-border-color: -dp-focus-ring;
+    -fx-border-width: 1px;
+    -fx-border-radius: 10px;
+}
+
+.animated-tab-btn {
+    -fx-background-color: transparent;
+    -fx-text-fill: -dp-text-muted;
+    -fx-background-radius: 9px;
+    -fx-padding: 6px 13px;
+    -fx-cursor: hand;
+}
+
+.animated-tab-btn:hover {
+    -fx-background-color: -dp-glass-hover;
+    -fx-text-fill: -dp-text;
+}
+
+.animated-tab-btn:disabled {
+    -fx-opacity: 0.40;
+    -fx-cursor: default;
+}
+
+.animated-tab-btn-active {
+    -fx-text-fill: -dp-text;
+    -fx-font-weight: bold;
+}
+
+.animated-tabs-underline {
+    -fx-background-color: -dp-accent-amber;
+    -fx-background-radius: 999px;
+}
+
+.animated-tabs.slider-accent-blue .animated-tabs-underline { -fx-background-color: -dp-accent-blue; }
+.animated-tabs.slider-accent-mint .animated-tabs-underline { -fx-background-color: -dp-accent-mint; }
+.animated-tabs.slider-accent-coral .animated-tabs-underline { -fx-background-color: -dp-accent-coral; }
+.animated-tabs.slider-accent-violet .animated-tabs-underline { -fx-background-color: -dp-accent-violet; }
+.animated-tabs.slider-accent-rose .animated-tabs-underline { -fx-background-color: -dp-accent-rose; }
+
+/* Stepper */
+.stepper {
+    -fx-background-color: -dp-glass-bottom;
+    -fx-border-color: -dp-border;
+    -fx-border-width: 1px;
+    -fx-background-radius: 999px;
+    -fx-border-radius: 999px;
+    -fx-padding: 3px 5px;
+}
+
+.stepper:focused {
+    -fx-border-color: -dp-focus-ring;
+    -fx-border-width: 1.5px;
+}
+
+.stepper:disabled {
+    -fx-opacity: 0.46;
+}
+
+.stepper-btn {
+    -fx-min-width: 26px;
+    -fx-min-height: 26px;
+    -fx-pref-width: 26px;
+    -fx-pref-height: 26px;
+    -fx-padding: 4px;
+}
+
+.stepper-value {
+    -fx-text-fill: -dp-text;
+}
+
+/* Thin Overlay Scrollbar */
+.dp-overlay-scroll .scroll-bar:vertical,
+.dp-overlay-scroll .scroll-bar:horizontal {
+    -fx-background-color: transparent;
+    -fx-padding: 2px;
+}
+
+.dp-overlay-scroll .scroll-bar:vertical {
+    -fx-pref-width: 10px;
+}
+
+.dp-overlay-scroll .scroll-bar:horizontal {
+    -fx-pref-height: 10px;
+}
+
+.dp-overlay-scroll .scroll-bar .track {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+}
+
+.dp-overlay-scroll .scroll-bar .thumb {
+    -fx-background-color: -dp-border-strong;
+    -fx-background-radius: 999px;
+    -fx-background-insets: 2px;
+}
+
+.dp-overlay-scroll .scroll-bar .thumb:hover {
+    -fx-background-color: -dp-text-subtle;
+}
+
+.dp-overlay-scroll .scroll-bar .increment-button,
+.dp-overlay-scroll .scroll-bar .decrement-button {
+    -fx-padding: 0;
+    -fx-pref-width: 0;
+    -fx-pref-height: 0;
+    -fx-opacity: 0;
+}
+
+/* Modern Tooltip */
+.dp-tooltip {
+    -fx-background-color: -dp-bg-elevated;
+    -fx-text-fill: -dp-text;
+    -fx-border-color: -dp-border-strong;
+    -fx-border-width: 1px;
+    -fx-background-radius: 10px;
+    -fx-border-radius: 10px;
+    -fx-font-size: 0.857em;
+    -fx-padding: 7px 11px;
+    -fx-effect: dropshadow(gaussian, -dp-shadow-md, 14, 0.0, 0, 4);
+}
+
+/* In-App Modal Dialog */
+.dp-dialog-scrim {
+    -fx-background-color: -dp-scrim;
+}
+
+.dp-dialog-card {
+    -fx-background-color: -dp-bg-elevated;
+    -fx-background-radius: 20px;
+    -fx-border-color: -dp-border-strong;
+    -fx-border-width: 1px;
+    -fx-border-radius: 20px;
+    -fx-effect: dropshadow(gaussian, -dp-shadow-lg, 24, 0.0, 0, 10);
+}
+
+.dp-dialog-badge {
+    -fx-background-color: -dp-amber-soft;
+    -fx-background-radius: 10px;
+    -fx-min-width: 30px;
+    -fx-min-height: 30px;
+    -fx-pref-width: 30px;
+    -fx-pref-height: 30px;
+}
+
+.dp-dialog-badge .svg-icon-stroke { -fx-stroke: -dp-accent-amber; }
+.dp-dialog-card.slider-accent-blue .dp-dialog-badge { -fx-background-color: -dp-blue-soft; }
+.dp-dialog-card.slider-accent-blue .dp-dialog-badge .svg-icon-stroke { -fx-stroke: -dp-accent-blue; }
+.dp-dialog-card.slider-accent-mint .dp-dialog-badge { -fx-background-color: -dp-mint-soft; }
+.dp-dialog-card.slider-accent-mint .dp-dialog-badge .svg-icon-stroke { -fx-stroke: -dp-accent-mint; }
+.dp-dialog-card.slider-accent-coral .dp-dialog-badge { -fx-background-color: -dp-coral-soft; }
+.dp-dialog-card.slider-accent-coral .dp-dialog-badge .svg-icon-stroke { -fx-stroke: -dp-accent-coral; }
+.dp-dialog-card.slider-accent-violet .dp-dialog-badge { -fx-background-color: -dp-violet-soft; }
+.dp-dialog-card.slider-accent-violet .dp-dialog-badge .svg-icon-stroke { -fx-stroke: -dp-accent-violet; }
+.dp-dialog-card.slider-accent-rose .dp-dialog-badge { -fx-background-color: -dp-rose-soft; }
+.dp-dialog-card.slider-accent-rose .dp-dialog-badge .svg-icon-stroke { -fx-stroke: -dp-accent-rose; }
+
+/* ToastStack */
+.toast-card {
+    -fx-background-color: -dp-bg-elevated;
+    -fx-border-color: -dp-border-strong;
+    -fx-border-width: 1px;
+    -fx-background-radius: 14px;
+    -fx-border-radius: 14px;
+    -fx-padding: 10px 12px;
+    -fx-effect: dropshadow(gaussian, -dp-shadow-md, 16, 0.0, 0, 5);
+}
+
+.toast-icon-badge {
+    -fx-min-width: 28px;
+    -fx-min-height: 28px;
+    -fx-pref-width: 28px;
+    -fx-pref-height: 28px;
+    -fx-background-radius: 9px;
+}
+
+.toast-kind-info { -fx-border-color: -dp-accent-blue; }
+.toast-kind-info .toast-icon-badge { -fx-background-color: -dp-blue-soft; }
+.toast-kind-info .toast-icon-badge .svg-icon-stroke { -fx-stroke: -dp-accent-blue; }
+
+.toast-kind-success { -fx-border-color: -dp-accent-mint; }
+.toast-kind-success .toast-icon-badge { -fx-background-color: -dp-mint-soft; }
+.toast-kind-success .toast-icon-badge .svg-icon-stroke { -fx-stroke: -dp-accent-mint; }
+
+.toast-kind-warning { -fx-border-color: -dp-accent-amber; }
+.toast-kind-warning .toast-icon-badge { -fx-background-color: -dp-amber-soft; }
+.toast-kind-warning .toast-icon-badge .svg-icon-stroke { -fx-stroke: -dp-accent-amber; }
+
+.toast-kind-error { -fx-border-color: -dp-accent-coral; }
+.toast-kind-error .toast-icon-badge { -fx-background-color: -dp-coral-soft; }
+.toast-kind-error .toast-icon-badge .svg-icon-stroke { -fx-stroke: -dp-accent-coral; }
+
+.toast-close-btn {
+    -fx-min-width: 24px;
+    -fx-min-height: 24px;
+    -fx-pref-width: 24px;
+    -fx-pref-height: 24px;
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+}
+
+/* ProgressRing */
+.progress-ring-track {
+    -fx-stroke: -dp-border;
+    -fx-fill: transparent;
+}
+
+.progress-ring-arc {
+    -fx-stroke: -dp-accent-amber;
+    -fx-fill: transparent;
+}
+
+.progress-ring.slider-accent-blue .progress-ring-arc { -fx-stroke: -dp-accent-blue; }
+.progress-ring.slider-accent-mint .progress-ring-arc { -fx-stroke: -dp-accent-mint; }
+.progress-ring.slider-accent-coral .progress-ring-arc { -fx-stroke: -dp-accent-coral; }
+.progress-ring.slider-accent-violet .progress-ring-arc { -fx-stroke: -dp-accent-violet; }
+.progress-ring.slider-accent-rose .progress-ring-arc { -fx-stroke: -dp-accent-rose; }
+
+.progress-ring-label {
+    -fx-text-fill: -dp-text;
 }
