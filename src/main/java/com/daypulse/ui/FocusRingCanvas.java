@@ -72,17 +72,22 @@ public class FocusRingCanvas extends StackPane {
         getChildren().add(canvas);
 
         frameListener = (dt, nowNanos) -> {
-            if (reduceMotion) {
+            if (reduceMotion || Motion.isReduceMotion() || !running) {
+                stopLoop();
                 return;
             }
-            breathPhase += dt * (running ? 1.55 : 0.85);
+            breathPhase += dt * 1.55;
             draw();
         };
     }
 
+    private void stopLoop() {
+        FrameClock.getInstance().unregister(frameListener);
+    }
+
     public void startAnimation() {
         visibleActive = true;
-        if (!reduceMotion) {
+        if (!reduceMotion && !Motion.isReduceMotion() && running) {
             FrameClock.getInstance().register(frameListener);
         }
         draw();
@@ -104,9 +109,9 @@ public class FocusRingCanvas extends StackPane {
         this.timeText = timeText;
         this.phase = phase;
         this.running = running;
-        this.reduceMotion = reduceMotion;
+        this.reduceMotion = reduceMotion || Motion.isReduceMotion();
         this.themeMode = themeMode != null ? themeMode : ThemeMode.DARK;
-        if (reduceMotion) {
+        if (this.reduceMotion || !this.running) {
             FrameClock.getInstance().unregister(frameListener);
         } else if (visibleActive) {
             FrameClock.getInstance().register(frameListener);

@@ -4,11 +4,6 @@ import com.daypulse.core.TemperatureUnit;
 import com.daypulse.core.ThemeMode;
 import com.daypulse.weather.AqiCategory;
 import com.daypulse.weather.HourlyPoint;
-import javafx.animation.KeyFrame;
-import javafx.animation.KeyValue;
-import javafx.animation.Timeline;
-import javafx.beans.property.DoubleProperty;
-import javafx.beans.property.SimpleDoubleProperty;
 import javafx.geometry.VPos;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
@@ -19,7 +14,6 @@ import javafx.scene.paint.LinearGradient;
 import javafx.scene.paint.Stop;
 import javafx.scene.text.Font;
 import javafx.scene.text.TextAlignment;
-import javafx.util.Duration;
 
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -34,27 +28,47 @@ public class StripChart extends Pane {
     private static final DateTimeFormatter FMT_24H = DateTimeFormatter.ofPattern("HH");
     private static final DateTimeFormatter FMT_12H = DateTimeFormatter.ofPattern("ha");
 
+    private static final double REVEAL_SECONDS = 0.45;
+    private static final double MORPH_SECONDS = 0.32;
+
     private final Canvas canvas = new Canvas();
-    private final DoubleProperty revealProgress = new SimpleDoubleProperty(1.0);
 
     private List<HourlyPoint> points = List.of();
     private TemperatureUnit unit = TemperatureUnit.CELSIUS;
     private boolean use24Hour = false;
     private ThemeMode themeMode = ThemeMode.DARK;
     private int hoveredIndex = -1;
-    private Timeline revealTimeline;
+
+    private double[] startTemps = new double[0];
+    private double[] currentTemps = new double[0];
+    private double[] targetTemps = new double[0];
+    private double[] startRains = new double[0];
+    private double[] currentRains = new double[0];
+    private double[] targetRains = new double[0];
+    private double[] bufXs = new double[0];
+    private double[] bufYs = new double[0];
+    private boolean hasRenderedData = false;
+    private boolean morphMode = false;
+    private double revealProgress = 1.0;
+    private double animElapsed = 0.0;
+    private boolean animating = false;
+    private final FrameClock.FrameListener frameListener = this::onFrameTick;
 
     public StripChart() {
         setMinSize(0, 150);
         setPrefHeight(162);
         canvas.setManaged(false);
         getChildren().add(canvas);
-        revealProgress.addListener((o, ov, nv) -> draw());
 
         setOnMouseMoved(e -> updateHover(e.getX()));
         setOnMouseExited(e -> {
             hoveredIndex = -1;
             draw();
+        });
+        sceneProperty().addListener((o, ov, nv) -> {
+            if (nv == null) {
+                stopLoop();
+            }
         });
     }
 
@@ -87,20 +101,103 @@ public class StripChart extends Pane {
     }
 
     private void playReveal(boolean reduceMotion) {
-        if (revealTimeline != null) {
-            revealTimeline.stop();
-        }
-        if (reduceMotion) {
-            revealProgress.set(1.0);
+        int n = points.size();
+        if (n == 0) {
+            stopLoop();
             draw();
             return;
         }
-        revealProgress.set(0.0);
-        revealTimeline = new Timeline(
-                new KeyFrame(Duration.ZERO, new KeyValue(revealProgress, 0.0)),
-                new KeyFrame(MotionTokens.SLOW, new KeyValue(revealProgress, 1.0, MotionTokens.EASE_OUT))
-        );
-        revealTimeline.play();
+        ensureBuffers(n);
+        for (int i = 0; i < n; i++) {
+            double nextTemp = unit.formatValue(points.get(i).temperatureCelsius());
+            double nextRain = points.get(i).precipitationProbability();
+            startTemps[i] = i < currentTemps.length ? currentTemps[i] : nextTemp;
+            targetTemps[i] = nextTemp;
+            startRains[i] = i < currentRains.length ? currentRains[i] : nextRain;
+            targetRains[i] = nextRain;
+        }
+
+        if (reduceMotion || Motion.isReduceMotion()) {
+            stopLoop();
+            System.arraycopy(targetTemps, 0, currentTemps, 0, n);
+            System.arraycopy(targetRains, 0, currentRains, 0, n);
+            revealProgress = 1.0;
+            hasRenderedData = true;
+            draw();
+            return;
+        }
+
+        if (hasRenderedData && startTemps.length == n) {
+            morphMode = true;
+            revealProgress = 1.0;
+        } else {
+            morphMode = false;
+            revealProgress = 0.0;
+            System.arraycopy(targetTemps, 0, currentTemps, 0, n);
+            System.arraycopy(targetRains, 0, currentRains, 0, n);
+        }
+        hasRenderedData = true;
+        animElapsed = 0.0;
+        startLoop();
+    }
+
+    private void ensureBuffers(int n) {
+        if (targetTemps.length != n) {
+            double[] oldCurT = currentTemps;
+            double[] oldCurR = currentRains;
+            startTemps = new double[n];
+            currentTemps = new double[n];
+            targetTemps = new double[n];
+            startRains = new double[n];
+            currentRains = new double[n];
+            targetRains = new double[n];
+            bufXs = new double[n];
+            bufYs = new double[n];
+            if (oldCurT.length == n) {
+                System.arraycopy(oldCurT, 0, currentTemps, 0, n);
+                System.arraycopy(oldCurR, 0, currentRains, 0, n);
+            }
+        }
+    }
+
+    private void startLoop() {
+        if (!animating) {
+            animating = true;
+            FrameClock.getInstance().register(frameListener);
+        }
+    }
+
+    private void stopLoop() {
+        if (animating) {
+            animating = false;
+            FrameClock.getInstance().unregister(frameListener);
+        }
+    }
+
+    private void onFrameTick(double dt, long nowNanos) {
+        double dur = morphMode ? MORPH_SECONDS : REVEAL_SECONDS;
+        animElapsed = Math.min(dur, animElapsed + dt);
+        double t = animElapsed / dur;
+        double eased = 1.0 - Math.pow(1.0 - t, 3);
+        int n = Math.min(points.size(), targetTemps.length);
+        if (morphMode) {
+            for (int i = 0; i < n; i++) {
+                currentTemps[i] = startTemps[i] + (targetTemps[i] - startTemps[i]) * eased;
+                currentRains[i] = startRains[i] + (targetRains[i] - startRains[i]) * eased;
+            }
+            revealProgress = 1.0;
+        } else {
+            revealProgress = eased;
+        }
+        draw();
+        if (animElapsed >= dur) {
+            revealProgress = 1.0;
+            if (n > 0) {
+                System.arraycopy(targetTemps, 0, currentTemps, 0, n);
+                System.arraycopy(targetRains, 0, currentRains, 0, n);
+            }
+            stopLoop();
+        }
     }
 
     private void updateHover(double mouseX) {
@@ -170,18 +267,19 @@ public class StripChart extends Pane {
         gc.fillText(Math.round(minT) + "°", padLeft - 6, plotBottom - 4);
 
         int n = points.size();
+        ensureBuffers(n);
         double stepX = n > 1 ? plotW / (n - 1) : plotW;
-        double progress = revealProgress.get();
+        double progress = revealProgress;
 
         // Rain probability bars
         double barW = Math.max(4.0, stepX * 0.48);
         gc.setFill(rainColor);
         for (int i = 0; i < n; i++) {
-            HourlyPoint p = points.get(i);
-            if (p.precipitationProbability() <= 0) {
+            double rainPct = i < currentRains.length ? currentRains[i] : points.get(i).precipitationProbability();
+            if (rainPct <= 0.1) {
                 continue;
             }
-            double barH = (p.precipitationProbability() / 100.0) * (plotH * 0.55) * progress;
+            double barH = (rainPct / 100.0) * (plotH * 0.55) * progress;
             double bx = padLeft + i * stepX - barW / 2.0;
             gc.fillRoundRect(bx, plotBottom - barH, barW, barH, 4, 4);
         }
@@ -197,10 +295,10 @@ public class StripChart extends Pane {
         }
 
         // Temperature gradient fill + line
-        double[] xs = new double[n];
-        double[] ys = new double[n];
+        double[] xs = bufXs;
+        double[] ys = bufYs;
         for (int i = 0; i < n; i++) {
-            double val = unit.formatValue(points.get(i).temperatureCelsius());
+            double val = i < currentTemps.length ? currentTemps[i] : unit.formatValue(points.get(i).temperatureCelsius());
             double norm = (val - minT) / rangeT;
             xs[i] = padLeft + i * stepX;
             ys[i] = plotBottom - (norm * (plotH * 0.84) + plotH * 0.08);

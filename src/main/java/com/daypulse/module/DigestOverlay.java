@@ -7,6 +7,7 @@ import com.daypulse.core.DigestSection;
 import com.daypulse.core.MotionSettings;
 import com.daypulse.core.ThemeMode;
 import com.daypulse.data.AtomicFiles;
+import com.daypulse.ui.FrameClock;
 import com.daypulse.ui.Motion;
 import com.daypulse.ui.controls.IconButton;
 import com.daypulse.ui.controls.ModernTooltip;
@@ -17,7 +18,6 @@ import com.daypulse.web.DigestBuilder;
 import com.daypulse.web.WebViewFactory;
 import javafx.animation.FadeTransition;
 import javafx.animation.ParallelTransition;
-import javafx.animation.TranslateTransition;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.print.PrinterJob;
@@ -64,6 +64,12 @@ public class DigestOverlay extends StackPane {
     private boolean open = false;
     private Runnable onCloseCallback;
 
+    private final Motion.SpringValue drawerXSpring = new Motion.SpringValue(DRAWER_WIDTH, 24.0);
+    private final FrameClock.FrameListener drawerFrameListener = this::onDrawerSpringTick;
+    private boolean drawerAnimating = false;
+    private FadeTransition activeScrimFade;
+    private Motion.HeavyHandle activeHeavy;
+
     public DigestOverlay(
             AppContext context,
             ModuleRegistry registry,
@@ -103,6 +109,12 @@ public class DigestOverlay extends StackPane {
 
         StackPane.setAlignment(drawer, Pos.CENTER_RIGHT);
         getChildren().addAll(scrim, drawer);
+
+        sceneProperty().addListener((o, ov, nv) -> {
+            if (nv == null) {
+                stopDrawerSpring();
+            }
+        });
     }
 
     private HBox buildHeader() {
@@ -179,32 +191,38 @@ public class DigestOverlay extends StackPane {
         setManaged(true);
 
         boolean reduce = motionSettings.isReduceMotion() || Motion.isReduceMotion();
-        Duration duration = reduce ? Motion.INSTANT : Motion.BASE;
-
+        stopDrawerSpring();
+        if (activeScrimFade != null) {
+            activeScrimFade.stop();
+        }
         Motion.enableSpeedCache(drawer);
-        FadeTransition fadeScrim = new FadeTransition(duration, scrim);
+
+        Duration scrimDur = reduce ? Motion.INSTANT : Motion.BASE;
+        FadeTransition fadeScrim = new FadeTransition(scrimDur, scrim);
         fadeScrim.setFromValue(scrim.getOpacity());
         fadeScrim.setToValue(1.0);
         fadeScrim.setInterpolator(Motion.DECELERATE);
+        activeScrimFade = fadeScrim;
+        fadeScrim.play();
 
-        if (reduce) {
+        if (!reduce) {
+            activeHeavy = Motion.tryAcquireHeavy();
+        }
+        if (reduce || activeHeavy == null) {
             drawer.setTranslateX(0);
+            drawerXSpring.snapTo(0.0);
             drawer.setOpacity(0);
-            FadeTransition fadeDrawer = new FadeTransition(duration, drawer);
+            FadeTransition fadeDrawer = new FadeTransition(Motion.INSTANT, drawer);
             fadeDrawer.setToValue(1.0);
             fadeDrawer.setInterpolator(Motion.DECELERATE);
-            ParallelTransition pt = new ParallelTransition(fadeScrim, fadeDrawer);
-            pt.setOnFinished(e -> Motion.clearSpeedCache(drawer));
-            pt.play();
+            fadeDrawer.setOnFinished(e -> Motion.clearSpeedCache(drawer));
+            fadeDrawer.play();
         } else {
             drawer.setOpacity(1.0);
-            TranslateTransition slideIn = new TranslateTransition(duration, drawer);
-            slideIn.setFromX(DRAWER_WIDTH);
-            slideIn.setToX(0);
-            slideIn.setInterpolator(Motion.DECELERATE);
-            ParallelTransition pt = new ParallelTransition(fadeScrim, slideIn);
-            pt.setOnFinished(e -> Motion.clearSpeedCache(drawer));
-            pt.play();
+            drawerXSpring.snapTo(DRAWER_WIDTH);
+            drawerXSpring.setTarget(0.0);
+            drawer.setTranslateX(DRAWER_WIDTH);
+            startDrawerSpring();
         }
     }
 
@@ -214,37 +232,74 @@ public class DigestOverlay extends StackPane {
         }
         open = false;
         boolean reduce = motionSettings.isReduceMotion() || Motion.isReduceMotion();
-        Duration duration = reduce ? Motion.INSTANT : Motion.FAST;
-
+        stopDrawerSpring();
+        if (activeScrimFade != null) {
+            activeScrimFade.stop();
+        }
         Motion.enableSpeedCache(drawer);
-        FadeTransition fadeScrim = new FadeTransition(duration, scrim);
+
+        FadeTransition fadeScrim = new FadeTransition(reduce ? Motion.INSTANT : Motion.FAST, scrim);
         fadeScrim.setFromValue(scrim.getOpacity());
         fadeScrim.setToValue(0.0);
         fadeScrim.setInterpolator(Motion.ACCELERATE);
+        activeScrimFade = fadeScrim;
 
-        ParallelTransition group = new ParallelTransition(fadeScrim);
         if (reduce) {
-            FadeTransition fadeDrawer = new FadeTransition(duration, drawer);
+            FadeTransition fadeDrawer = new FadeTransition(Motion.INSTANT, drawer);
             fadeDrawer.setToValue(0.0);
             fadeDrawer.setInterpolator(Motion.ACCELERATE);
-            group.getChildren().add(fadeDrawer);
+            ParallelTransition group = new ParallelTransition(fadeScrim, fadeDrawer);
+            group.setOnFinished(e -> finishClose());
+            group.play();
         } else {
-            TranslateTransition slideOut = new TranslateTransition(duration, drawer);
-            slideOut.setToX(DRAWER_WIDTH);
-            slideOut.setInterpolator(Motion.ACCELERATE);
-            group.getChildren().add(slideOut);
+            fadeScrim.play();
+            drawerXSpring.snapTo(drawer.getTranslateX());
+            drawerXSpring.setTarget(DRAWER_WIDTH);
+            startDrawerSpring();
         }
+    }
 
-        group.setOnFinished(e -> {
+    private void startDrawerSpring() {
+        if (!drawerAnimating) {
+            drawerAnimating = true;
+            FrameClock.getInstance().register(drawerFrameListener);
+        }
+    }
+
+    private void stopDrawerSpring() {
+        if (drawerAnimating) {
+            drawerAnimating = false;
+            FrameClock.getInstance().unregister(drawerFrameListener);
+        }
+        if (activeHeavy != null) {
+            activeHeavy.finish();
+            activeHeavy = null;
+        }
+    }
+
+    private void onDrawerSpringTick(double dtSeconds, long nowNanos) {
+        boolean moving = drawerXSpring.step(dtSeconds);
+        drawer.setTranslateX(drawerXSpring.getValue());
+        if (!moving) {
+            stopDrawerSpring();
             Motion.clearSpeedCache(drawer);
-            setVisible(false);
-            setManaged(false);
-            drawer.setOpacity(1.0);
-            if (onCloseCallback != null) {
-                onCloseCallback.run();
+            if (!open) {
+                finishClose();
+            } else {
+                drawer.setTranslateX(0.0);
             }
-        });
-        group.play();
+        }
+    }
+
+    private void finishClose() {
+        Motion.clearSpeedCache(drawer);
+        setVisible(false);
+        setManaged(false);
+        drawer.setOpacity(1.0);
+        drawer.setTranslateX(DRAWER_WIDTH);
+        if (onCloseCallback != null) {
+            onCloseCallback.run();
+        }
     }
 
     private void ensureWebView() {

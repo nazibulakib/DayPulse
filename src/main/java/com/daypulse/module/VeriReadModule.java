@@ -15,6 +15,7 @@ import com.daypulse.read.WikipediaService;
 import com.daypulse.ui.Card;
 import com.daypulse.ui.Chip;
 import com.daypulse.ui.FrameClock;
+import com.daypulse.ui.Motion;
 import com.daypulse.ui.MotionTokens;
 import com.daypulse.ui.RadarChartCanvas;
 import com.daypulse.ui.controls.AnimatedTabs;
@@ -59,8 +60,10 @@ import javafx.util.StringConverter;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -114,6 +117,9 @@ public class VeriReadModule extends DayPulseModule {
     private boolean rsvpScrubbing = false;
 
     private AnimatedTabs inspectorTabs;
+    private final Set<String> firstStaggeredLists = new HashSet<>();
+    private boolean signalsFirstStaggered;
+    private boolean wikiFirstStaggered;
 
     private Article currentArticle;
     private LanguageAnalyzer.LanguageReport currentReport;
@@ -602,6 +608,7 @@ public class VeriReadModule extends DayPulseModule {
             setFeedLoading(false);
             List<HeadlineItem> items = task.getValue();
             headlinesListView.setItems(FXCollections.observableArrayList(items));
+            Motion.staggerListViewOnFirstLoad(headlinesListView, firstStaggeredLists, "headlines");
             String nowTag = TimeUtil.formatTime(
                     TimeUtil.nowInZone(context.getClock(), context.getSettings().city().zoneId()).toLocalTime(),
                     context.getSettings().timeFormat().is24Hour());
@@ -717,6 +724,10 @@ public class VeriReadModule extends DayPulseModule {
             rowCard.setStyle("-fx-cursor: hand;");
             rowCard.setOnMouseClicked(e -> selectSignalAxis(axis, true));
             axisRowsBox.getChildren().add(rowCard);
+        }
+        if (!signalsFirstStaggered && !axisRowsBox.getChildren().isEmpty()) {
+            signalsFirstStaggered = true;
+            Motion.stagger(axisRowsBox.getChildren());
         }
     }
 
@@ -912,6 +923,10 @@ public class VeriReadModule extends DayPulseModule {
 
             card.getChildren().addAll(top, extractLbl, openWikiBtn);
             wikiCardsBox.getChildren().add(card);
+        }
+        if (!wikiFirstStaggered && !wikiCardsBox.getChildren().isEmpty()) {
+            wikiFirstStaggered = true;
+            Motion.stagger(wikiCardsBox.getChildren());
         }
     }
 

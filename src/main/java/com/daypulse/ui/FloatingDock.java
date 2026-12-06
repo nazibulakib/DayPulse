@@ -2,15 +2,11 @@ package com.daypulse.ui;
 
 import com.daypulse.core.DayPulseModule;
 import com.daypulse.ui.controls.SvgIcons;
-import javafx.animation.KeyFrame;
-import javafx.animation.KeyValue;
-import javafx.animation.Timeline;
 import javafx.application.Platform;
 import javafx.geometry.Pos;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
-import javafx.util.Duration;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -19,8 +15,8 @@ import java.util.function.Consumer;
 
 /**
  * Floating bottom-center dock containing workspace buttons and the Daily Digest button.
- * Supports smooth hover magnification (1.0 to 1.25 with neighbor falloff) and a sliding
- * active indicator pill.
+ * Supports spring-based hover magnification (1.0 to 1.25 with neighbor falloff) and a spring-morphing
+ * active indicator pill sliding smoothly between items.
  */
 public class FloatingDock extends StackPane {
 
@@ -35,7 +31,13 @@ public class FloatingDock extends StackPane {
     private final BooleanSupplier reduceMotion;
     private DockButton digestButton;
     private int activeIndex = 0;
-    private Timeline indicatorTimeline;
+
+    private final Motion.SpringValue indicatorXSpring = new Motion.SpringValue(0.0, 28.0);
+    private final Motion.SpringValue indicatorWidthSpring = new Motion.SpringValue(44.0, 28.0);
+    private final FrameClock.FrameListener indicatorFrameListener = this::onIndicatorFrame;
+    private boolean indicatorAnimating = false;
+    private boolean indicatorPrimed = false;
+    private double activeIndicatorHeight = 44.0;
 
     public FloatingDock(
             List<DayPulseModule> workspaceModules,
@@ -86,6 +88,12 @@ public class FloatingDock extends StackPane {
 
         getChildren().addAll(activeIndicator, buttonRow);
 
+        sceneProperty().addListener((obs, ov, nv) -> {
+            if (nv == null) {
+                stopIndicatorLoop();
+            }
+        });
+
         widthProperty().addListener((obs, o, n) -> Platform.runLater(() -> snapIndicatorTo(activeIndex)));
         Platform.runLater(() -> {
             setActiveModuleIndex(0);
@@ -111,7 +119,7 @@ public class FloatingDock extends StackPane {
     }
 
     /**
-     * Highlights the active workspace button and slides the indicator pill smoothly.
+     * Highlights the active workspace button and morphs the indicator pill smoothly via spring physics.
      */
     public void setActiveModuleIndex(int index) {
         if (index < 0 || index >= modules.size()) {
@@ -121,7 +129,7 @@ public class FloatingDock extends StackPane {
         for (int i = 0; i < modules.size(); i++) {
             allButtons.get(i).setActive(i == index);
         }
-        Platform.runLater(() -> moveIndicatorTo(index, reduceMotion.getAsBoolean()));
+        Platform.runLater(() -> moveIndicatorTo(index, reduceMotion.getAsBoolean() || Motion.isReduceMotion()));
     }
 
     /**
@@ -134,7 +142,7 @@ public class FloatingDock extends StackPane {
     }
 
     private void updateMagnification(int hoveredIndex) {
-        boolean reduced = reduceMotion.getAsBoolean();
+        boolean reduced = reduceMotion.getAsBoolean() || Motion.isReduceMotion();
         for (int i = 0; i < allButtons.size(); i++) {
             double scale = computeTargetScale(i, hoveredIndex, reduced);
             allButtons.get(i).animateMagnification(scale, reduced);
@@ -142,7 +150,7 @@ public class FloatingDock extends StackPane {
     }
 
     public void resetMagnification() {
-        boolean reduced = reduceMotion.getAsBoolean();
+        boolean reduced = reduceMotion.getAsBoolean() || Motion.isReduceMotion();
         for (DockButton btn : allButtons) {
             btn.animateMagnification(1.0, reduced);
         }
@@ -164,35 +172,60 @@ public class FloatingDock extends StackPane {
             return;
         }
         DockButton target = allButtons.get(index);
-        if (target.getWidth() <= 0) {
+        double w = target.getWidth();
+        double h = target.getHeight();
+        if (w <= 0 || h <= 0) {
             return;
         }
         double targetX = buttonRow.getLayoutX() + target.getLayoutX();
         double targetY = buttonRow.getLayoutY() + target.getLayoutY();
-        activeIndicator.resize(target.getWidth(), target.getHeight());
+        activeIndicatorHeight = h;
         activeIndicator.setLayoutX(0.0);
         activeIndicator.setLayoutY(targetY);
 
-        if (indicatorTimeline != null) {
-            indicatorTimeline.stop();
-        }
-        if (reduced || Motion.isReduceMotion()) {
+        if (!indicatorPrimed || reduced || Motion.isReduceMotion() || getScene() == null) {
+            indicatorPrimed = true;
+            stopIndicatorLoop();
+            indicatorXSpring.snapTo(targetX);
+            indicatorWidthSpring.snapTo(w);
+            activeIndicator.resize(w, h);
             activeIndicator.setTranslateX(targetX);
             Motion.clearSpeedCache(activeIndicator);
             return;
         }
 
+        indicatorXSpring.setTarget(targetX);
+        indicatorWidthSpring.setTarget(w);
         Motion.enableSpeedCache(activeIndicator);
-        indicatorTimeline = new Timeline(
-                new KeyFrame(Motion.BASE,
-                        new KeyValue(activeIndicator.translateXProperty(), targetX, Motion.EMPHASIZED)
-                )
-        );
-        indicatorTimeline.setOnFinished(e -> Motion.clearSpeedCache(activeIndicator));
-        indicatorTimeline.play();
+        startIndicatorLoop();
     }
 
     private void snapIndicatorTo(int index) {
         moveIndicatorTo(index, true);
+    }
+
+    private void startIndicatorLoop() {
+        if (!indicatorAnimating) {
+            indicatorAnimating = true;
+            FrameClock.getInstance().register(indicatorFrameListener);
+        }
+    }
+
+    private void stopIndicatorLoop() {
+        if (indicatorAnimating) {
+            indicatorAnimating = false;
+            FrameClock.getInstance().unregister(indicatorFrameListener);
+            Motion.clearSpeedCache(activeIndicator);
+        }
+    }
+
+    private void onIndicatorFrame(double dtSeconds, long nowNanos) {
+        boolean movingX = indicatorXSpring.step(dtSeconds);
+        boolean movingW = indicatorWidthSpring.step(dtSeconds);
+        activeIndicator.resize(Math.max(8.0, indicatorWidthSpring.getValue()), activeIndicatorHeight);
+        activeIndicator.setTranslateX(indicatorXSpring.getValue());
+        if (!movingX && !movingW) {
+            stopIndicatorLoop();
+        }
     }
 }

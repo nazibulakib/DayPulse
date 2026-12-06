@@ -17,6 +17,7 @@ import com.daypulse.core.DigestSection;
 import com.daypulse.ui.Card;
 import com.daypulse.ui.Chip;
 import com.daypulse.ui.FrameClock;
+import com.daypulse.ui.Motion;
 import com.daypulse.ui.MotionTokens;
 import com.daypulse.ui.TimelineCanvas;
 import com.daypulse.ui.controls.AnimatedTabs;
@@ -57,9 +58,11 @@ import javafx.scene.shape.Rectangle;
 import java.net.URL;
 import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -127,6 +130,8 @@ public class CookShiftModule extends DayPulseModule {
     private boolean metricUnits = false;
     private String loadedThumbId = "";
     private Task<?> activeFetchTask;
+    private final Set<String> firstStaggeredLists = new HashSet<>();
+    private boolean quickChipsStaggered = false;
 
     public CookShiftModule(AppContext context) {
         super(
@@ -258,6 +263,10 @@ public class CookShiftModule extends DayPulseModule {
             });
             quickChips.getChildren().add(b);
         }
+        if (!quickChipsStaggered && !context.getMotionSettings().isReduceMotion()) {
+            quickChipsStaggered = true;
+            Motion.stagger(quickChips.getChildren(), 0.0, 6.0, Motion.FAST);
+        }
 
         searchStatusLabel = new Label("Ready offline with starter dishes, or search live via TheMealDB / URL.");
         searchStatusLabel.getStyleClass().addAll("type-12", "text-muted");
@@ -299,6 +308,8 @@ public class CookShiftModule extends DayPulseModule {
                 loadBaseRecipe(nv, false);
             }
         });
+        recipeListView.itemsProperty().addListener((o, ov, nv) ->
+                Motion.staggerListViewOnFirstLoad(recipeListView, firstStaggeredLists, "recipes"));
 
         catalogCard.getChildren().addAll(quickChips, searchStatusLabel, recipeListView);
 

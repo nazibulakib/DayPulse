@@ -107,6 +107,7 @@ public class ShellController {
     private FadeTransition themeFadeTransition;
     private boolean windowMinimized = false;
     private boolean networkFallbackActive = false;
+    private final java.util.Set<String> firstStaggeredModules = new java.util.HashSet<>();
 
     public ShellController(
             AppContext context,
@@ -623,7 +624,10 @@ public class ShellController {
             workspaceViewport.getChildren().setAll(incomingView);
             incomingView.setOpacity(1.0);
             incomingView.setTranslateX(0.0);
+            incomingView.setScaleX(1.0);
+            incomingView.setScaleY(1.0);
             nextModule.onShow();
+            staggerMainCardsOnFirstReveal(nextModule, incomingView);
             return;
         }
 
@@ -637,7 +641,37 @@ public class ShellController {
                     workspaceViewport.getChildren().setAll(incomingView);
                     activeTransition = null;
                     nextModule.onShow();
+                    staggerMainCardsOnFirstReveal(nextModule, incomingView);
                 });
+    }
+
+    private void staggerMainCardsOnFirstReveal(DayPulseModule module, Node incomingView) {
+        if (module == null || incomingView == null || isReduceMotion()) {
+            return;
+        }
+        if (!firstStaggeredModules.add(module.getId())) {
+            return;
+        }
+        java.util.List<Node> cards = new java.util.ArrayList<>();
+        collectTopLevelCards(incomingView, 0, cards);
+        if (cards.size() > 1) {
+            Motion.stagger(cards, 0.0, 10.0, Motion.FAST);
+        }
+    }
+
+    private static void collectTopLevelCards(Node node, int depth, java.util.List<Node> out) {
+        if (node == null || out.size() >= Motion.MAX_STAGGER_ITEMS) {
+            return;
+        }
+        if (node.getStyleClass().contains("glass-card")) {
+            out.add(node);
+            return;
+        }
+        if (depth < 3 && node instanceof javafx.scene.Parent parent) {
+            for (Node child : parent.getChildrenUnmodifiable()) {
+                collectTopLevelCards(child, depth + 1, out);
+            }
+        }
     }
 
     private void toggleDigest() {

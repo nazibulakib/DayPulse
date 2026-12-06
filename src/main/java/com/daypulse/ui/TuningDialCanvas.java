@@ -98,7 +98,8 @@ public class TuningDialCanvas extends StackPane {
 
     public void startAnimation() {
         activeVisible = true;
-        if (!reduceMotion && (Math.abs(targetMhz - currentMhz) > 0.02 || buffering)) {
+        boolean effReduce = reduceMotion || Motion.isReduceMotion();
+        if (!effReduce && (Math.abs(targetMhz - currentMhz) > 0.02 || buffering)) {
             FrameClock.getInstance().register(frameListener);
         }
         draw();
@@ -110,12 +111,13 @@ public class TuningDialCanvas extends StackPane {
     }
 
     public void updateState(Station station, PlayerState state, boolean reduceMotion, ThemeMode themeMode) {
-        this.reduceMotion = reduceMotion;
+        boolean effReduce = reduceMotion || Motion.isReduceMotion();
+        this.reduceMotion = effReduce;
         this.themeMode = themeMode != null ? themeMode : ThemeMode.DARK;
         this.targetMhz = station != null ? station.dialFrequencyMhz() : 94.5;
         this.buffering = state == PlayerState.LOADING || state == PlayerState.BUFFERING;
 
-        if (reduceMotion) {
+        if (effReduce) {
             this.currentMhz = this.targetMhz;
             FrameClock.getInstance().unregister(frameListener);
             draw();

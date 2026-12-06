@@ -12,7 +12,7 @@ import com.daypulse.core.ThemeMode;
 import com.daypulse.sound.MoodProfile;
 import com.daypulse.ui.Card;
 import com.daypulse.ui.Chip;
-import com.daypulse.ui.Icons;
+import com.daypulse.ui.Motion;
 import com.daypulse.ui.MotionTokens;
 import com.daypulse.ui.Skeleton;
 import com.daypulse.ui.StripChart;
@@ -33,6 +33,7 @@ import com.daypulse.weather.SkyState;
 import com.daypulse.weather.WeatherCondition;
 import com.daypulse.weather.WeatherSnapshot;
 import com.daypulse.web.HtmlEscape;
+import javafx.animation.Animation;
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
@@ -88,6 +89,10 @@ public class MorningPulseModule extends DayPulseModule {
     private Chip demoBadge;
 
     private Label tempLabel;
+    private double lastDisplayedTemp = Double.NaN;
+    private Animation activeTempCountUp;
+    private boolean readyCardsStaggered = false;
+    private boolean gearChipsStaggered = false;
     private Label conditionLabel;
     private Chip skyPhaseChip;
     private Chip aqiChip;
@@ -588,7 +593,20 @@ public class MorningPulseModule extends DayPulseModule {
         TemperatureUnit unit = settings.temperatureUnit();
         boolean use24h = settings.timeFormat().is24Hour();
 
-        tempLabel.setText(Math.round(unit.formatValue(effective.currentTempCelsius())) + unit.getSymbol());
+        double nextTemp = unit.formatValue(effective.currentTempCelsius());
+        if (activeTempCountUp != null) {
+            activeTempCountUp.stop();
+        }
+        boolean reduce = context.getMotionSettings().isReduceMotion() || Motion.isReduceMotion();
+        if (Double.isNaN(lastDisplayedTemp) || reduce) {
+            tempLabel.setText(Math.round(nextTemp) + unit.getSymbol());
+        } else {
+            double fromTemp = lastDisplayedTemp;
+            activeTempCountUp = Motion.countUp(
+                    fromTemp, nextTemp, Motion.BASE,
+                    val -> tempLabel.setText(Math.round(val) + unit.getSymbol()));
+        }
+        lastDisplayedTemp = nextTemp;
         conditionLabel.setText(effective.currentCondition().getLabel());
 
         LocalTime cityTime = TimeUtil.nowInZone(context.getClock(), effective.city().zoneId()).toLocalTime();
@@ -647,6 +665,11 @@ public class MorningPulseModule extends DayPulseModule {
                     : (item.startsWith("Umbrella") ? "chip-blue"
                     : (item.startsWith("Sunscreen") ? "chip-amber" : "chip-mint"));
             gearChipsPane.getChildren().add(new Chip(item, chipStyle, null));
+        }
+        if (!gearChipsStaggered && !gearChipsPane.getChildren().isEmpty()
+                && !context.getMotionSettings().isReduceMotion()) {
+            gearChipsStaggered = true;
+            Motion.stagger(gearChipsPane.getChildren(), 0.0, 8.0, Motion.FAST);
         }
 
         alternativesBox.getChildren().clear();
@@ -731,6 +754,10 @@ public class MorningPulseModule extends DayPulseModule {
         contentColumn.setManaged(state == State.READY);
         errorBox.setVisible(state == State.ERROR);
         errorBox.setManaged(state == State.ERROR);
+        if (state == State.READY && !readyCardsStaggered && !context.getMotionSettings().isReduceMotion()) {
+            readyCardsStaggered = true;
+            Motion.stagger(contentColumn.getChildren(), 0.0, 12.0, Motion.FAST);
+        }
     }
 
     private void cancelActiveTasks() {

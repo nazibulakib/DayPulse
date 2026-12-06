@@ -23,6 +23,7 @@ import com.daypulse.ui.Card;
 import com.daypulse.ui.Chip;
 import com.daypulse.ui.CircularVisualizer;
 import com.daypulse.ui.FrameClock;
+import com.daypulse.ui.Motion;
 import com.daypulse.ui.MotionTokens;
 import com.daypulse.ui.TuningDialCanvas;
 import com.daypulse.ui.Visualizer;
@@ -68,6 +69,7 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Pane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
@@ -80,10 +82,12 @@ import javafx.util.Duration;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -123,6 +127,9 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
     private boolean moduleVisible = false;
 
     private StackPane rootPane;
+    private Pane sharedTransitionOverlay;
+    private StackPane pendingSharedSourceBadge;
+    private String pendingSharedStationKey = "";
     private StackPane artCard;
     private ImageView artImageView;
     private Node artFallbackIcon;
@@ -154,6 +161,9 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
     private ComboBox<EqPreset> eqPresetCombo;
     private final List<ModernSlider> eqSliders = new ArrayList<>();
     private boolean updatingEqUi = false;
+    private boolean presetsFirstStaggered = false;
+    private boolean genresFirstStaggered = false;
+    private final Set<String> firstStaggeredTabs = new HashSet<>();
 
     private FlowPane presetsBar;
     private AnimatedTabs directoryTabs;
@@ -230,7 +240,12 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
 
         page.getChildren().addAll(presetsBar, columns);
 
-        rootPane = new StackPane(page);
+        sharedTransitionOverlay = new Pane();
+        sharedTransitionOverlay.setManaged(true);
+        sharedTransitionOverlay.setMouseTransparent(true);
+        sharedTransitionOverlay.setPickOnBounds(false);
+
+        rootPane = new StackPane(page, sharedTransitionOverlay);
         rootPane.setAlignment(Pos.TOP_CENTER);
         attachPresetKeyboardHandler(rootPane);
 
@@ -248,6 +263,7 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         moduleVisible = true;
         syncVisualizerLoopState();
         tuningDial.startAnimation();
+        updateLiveBadge(engine.getState());
         refreshCityMoodBadge();
         refreshPresetsBar();
         refreshFavoritesAndHistory();
@@ -387,6 +403,10 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
             }
             presetsBar.getChildren().add(btn);
         }
+        if (moduleVisible && !presetsFirstStaggered && presetsBar.getChildren().size() > 1) {
+            presetsFirstStaggered = true;
+            Motion.stagger(presetsBar.getChildren().subList(1, presetsBar.getChildren().size()));
+        }
     }
 
     private Card buildNowPlayingCard() {
@@ -434,6 +454,9 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
             boolean next = !eqPanel.isVisible();
             eqPanel.setVisible(next);
             eqPanel.setManaged(next);
+            if (next) {
+                Motion.fadeIn(eqPanel, Motion.FAST, null);
+            }
         });
         topBar.getChildren().addAll(visControl, eqToggleBtn, cityMoodBtn);
 
@@ -758,6 +781,10 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
             chips.getChildren().add(btn);
         }
         updateGenreChipStyles();
+        if (!genresFirstStaggered && !chips.getChildren().isEmpty()) {
+            genresFirstStaggered = true;
+            Motion.stagger(chips.getChildren());
+        }
         VBox box = new VBox(8, chips, genresListView);
         box.setPadding(new Insets(6, 0, 0, 0));
         VBox.setVgrow(genresListView, Priority.ALWAYS);
@@ -928,6 +955,9 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
             List<Station> cached = context.getRadioBrowserSource().loadCachedOnly(query);
             List<Station> fallback = cached.isEmpty() ? context.getCuratedStationSource().fetchStations(query) : cached;
             targetList.setItems(FXCollections.observableArrayList(fallback));
+            if (moduleVisible) {
+                Motion.staggerListViewOnFirstLoad(targetList, firstStaggeredTabs, listKey(targetList));
+            }
             directoryStatusLabel.setText("Offline mode — showing " + fallback.size()
                     + " cached/curated station(s) (" + label + ").");
             return;
@@ -957,6 +987,9 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
                 }
                 List<Station> stations = getValue();
                 targetList.setItems(FXCollections.observableArrayList(stations));
+                if (moduleVisible) {
+                    Motion.staggerListViewOnFirstLoad(targetList, firstStaggeredTabs, listKey(targetList));
+                }
                 if (curatedFallbackUsed) {
                     String checked = context.getCuratedStationSource().getVerifiedOn();
                     directoryStatusLabel.setText("Radio Browser unreachable — showing " + stations.size()
@@ -1111,13 +1144,27 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
             String key = station.canonicalStreamKey();
             if (!key.equals(renderedArtKey)) {
                 renderedArtKey = key;
+                StackPane sharedSrc = pendingSharedSourceBadge;
+                String sharedKey = pendingSharedStationKey;
+                pendingSharedSourceBadge = null;
+                pendingSharedStationKey = "";
                 updateArtworkForStation(station);
+                if (moduleVisible && artCard != null) {
+                    boolean canShare = sharedSrc != null && key.equals(sharedKey);
+                    Motion.sharedElementExpand(
+                            sharedTransitionOverlay,
+                            canShare ? sharedSrc : null,
+                            artCard,
+                            canShare ? createSharedArtPreview(station) : null,
+                            Motion.BASE,
+                            null);
+                }
             }
         }
 
         syncFavoriteButton();
         tuningDial.updateState(station, state,
-                context.getMotionSettings().isReduceMotion(),
+                context.getMotionSettings().isReduceMotion() || Motion.isReduceMotion(),
                 context.resolveActiveThemeMode());
         updateLiveBadge(state);
 
@@ -1158,7 +1205,9 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
             return;
         }
         liveBadgePill.getStyleClass().removeAll("chip-coral", "chip-amber", "chip-blue");
-        boolean reduce = context.getMotionSettings().isReduceMotion() || !moduleVisible;
+        boolean reduce = context.getMotionSettings().isReduceMotion()
+                || Motion.isReduceMotion()
+                || !moduleVisible;
         if (state == PlayerState.PLAYING) {
             liveBadgePill.getStyleClass().add("chip-coral");
             liveDot.setFill(Color.web("#FF7A7A"));
@@ -1262,11 +1311,55 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         if (favoritesListView != null) {
             favoritesListView.setItems(FXCollections.observableArrayList(
                     context.getStationVaultStore().getFavorites()));
+            if (moduleVisible) {
+                Motion.staggerListViewOnFirstLoad(favoritesListView, firstStaggeredTabs, listKey(favoritesListView));
+            }
         }
         if (historyListView != null) {
             historyListView.setItems(FXCollections.observableArrayList(
                     context.getStationVaultStore().getHistory()));
+            if (moduleVisible) {
+                Motion.staggerListViewOnFirstLoad(historyListView, firstStaggeredTabs, listKey(historyListView));
+            }
         }
+    }
+
+    private String listKey(ListView<Station> lv) {
+        if (lv == forYouListView) return "forYou";
+        if (lv == bangladeshListView) return "bangladesh";
+        if (lv == genresListView) return "genres";
+        if (lv == countriesListView) return "countries";
+        if (lv == languagesListView) return "languages";
+        if (lv == searchListView) return "search";
+        if (lv == favoritesListView) return "favorites";
+        if (lv == historyListView) return "history";
+        return String.valueOf(System.identityHashCode(lv));
+    }
+
+    private Node createSharedArtPreview(Station station) {
+        Color[] pair = ArtColorExtractor.gradientPair(station.name());
+        StackPane preview = new StackPane();
+        preview.setMinSize(104, 104);
+        preview.setPrefSize(104, 104);
+        preview.setMaxSize(104, 104);
+        preview.setStyle("-fx-background-radius: 18px; -fx-background-color: linear-gradient(to bottom right, "
+                + ArtColorExtractor.toCssRgba(pair[0], 0.94) + ", "
+                + ArtColorExtractor.toCssRgba(pair[1], 0.94) + ");");
+        Image cached = !station.favicon().isBlank() ? logoCache.get(station.favicon()) : null;
+        if (cached != null) {
+            ImageView iv = new ImageView(cached);
+            iv.setFitWidth(104);
+            iv.setFitHeight(104);
+            iv.setPreserveRatio(false);
+            Rectangle clip = new Rectangle(104, 104);
+            clip.setArcWidth(18);
+            clip.setArcHeight(18);
+            iv.setClip(clip);
+            preview.getChildren().add(iv);
+        } else {
+            preview.getChildren().add(SvgIcons.sized(SvgIcons.Icon.RADIO, 28));
+        }
+        return preview;
     }
 
     private void refreshAllLocalStationLists() {
@@ -1373,7 +1466,7 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         if (visualizerListener == null) {
             return;
         }
-        if (moduleVisible && !context.getMotionSettings().isReduceMotion()) {
+        if (moduleVisible && !context.getMotionSettings().isReduceMotion() && !Motion.isReduceMotion()) {
             FrameClock.getInstance().register(visualizerListener);
         } else {
             FrameClock.getInstance().unregister(visualizerListener);
@@ -1503,6 +1596,12 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
                 }
             });
 
+            row.setOnMousePressed(e -> {
+                if (getItem() != null) {
+                    pendingSharedSourceBadge = badge;
+                    pendingSharedStationKey = getItem().canonicalStreamKey();
+                }
+            });
             row.getChildren().addAll(badge, info, heartBtn);
         }
 

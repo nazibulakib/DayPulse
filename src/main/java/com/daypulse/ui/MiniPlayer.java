@@ -9,7 +9,6 @@ import com.daypulse.ui.controls.ModernSlider;
 import com.daypulse.ui.controls.SvgIcons;
 import javafx.animation.Animation;
 import javafx.animation.FadeTransition;
-import javafx.animation.TranslateTransition;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Label;
@@ -49,6 +48,10 @@ public class MiniPlayer extends VBox {
     private boolean visibleState = false;
     private String lastArtStationKey = "";
     private boolean syncingVolume = false;
+    private final Motion.SpringValue revealYSpring = new Motion.SpringValue(0.0, 28.0);
+    private final Motion.SpringValue revealScaleSpring = new Motion.SpringValue(1.0, 28.0);
+    private final FrameClock.FrameListener revealListener = this::onRevealFrame;
+    private boolean revealAnimating = false;
 
     public MiniPlayer(PlayerEngine engine, BooleanSupplier reduceMotion, Runnable onOpenSoundPulse) {
         super(4);
@@ -133,6 +136,11 @@ public class MiniPlayer extends VBox {
         });
 
         getChildren().add(row);
+        sceneProperty().addListener((o, ov, nv) -> {
+            if (nv == null) {
+                stopRevealLoop();
+            }
+        });
     }
 
     public void update(
@@ -193,7 +201,7 @@ public class MiniPlayer extends VBox {
             liveBadge.getStyleClass().add("chip-coral");
             liveDot.setFill(Color.web("#FF7A7A"));
             liveTextLabel.setText("LIVE");
-            if (pausePulse) {
+            if (pausePulse || Motion.isReduceMotion()) {
                 livePulse.stop();
                 liveDot.setOpacity(1.0);
             } else if (livePulse.getStatus() != Animation.Status.RUNNING) {
@@ -239,20 +247,32 @@ public class MiniPlayer extends VBox {
             setVisible(true);
             setManaged(true);
             FadeTransition ft = new FadeTransition(dur, this);
+            ft.setFromValue(getOpacity());
             ft.setToValue(1.0);
             ft.setInterpolator(Motion.DECELERATE);
             if (!reduced) {
-                setTranslateY(14);
-                TranslateTransition tt = new TranslateTransition(dur, this);
-                tt.setToY(0);
-                tt.setInterpolator(Motion.DECELERATE);
-                tt.play();
+                revealYSpring.snapTo(18.0);
+                revealYSpring.setTarget(0.0);
+                revealScaleSpring.snapTo(0.95);
+                revealScaleSpring.setTarget(1.0);
+                setTranslateY(18.0);
+                setScaleX(0.95);
+                setScaleY(0.95);
+                startRevealLoop();
             } else {
+                stopRevealLoop();
                 setTranslateY(0);
+                setScaleX(1.0);
+                setScaleY(1.0);
             }
-            ft.setOnFinished(e -> Motion.clearSpeedCache(this));
+            ft.setOnFinished(e -> {
+                if (!revealAnimating) {
+                    Motion.clearSpeedCache(this);
+                }
+            });
             ft.play();
         } else {
+            stopRevealLoop();
             FadeTransition ft = new FadeTransition(dur, this);
             ft.setToValue(0.0);
             ft.setInterpolator(Motion.ACCELERATE);
@@ -264,6 +284,36 @@ public class MiniPlayer extends VBox {
                 }
             });
             ft.play();
+        }
+    }
+
+    private void startRevealLoop() {
+        if (!revealAnimating && getScene() != null) {
+            revealAnimating = true;
+            FrameClock.getInstance().register(revealListener);
+        }
+    }
+
+    private void stopRevealLoop() {
+        if (revealAnimating) {
+            revealAnimating = false;
+            FrameClock.getInstance().unregister(revealListener);
+            Motion.clearSpeedCache(this);
+        }
+    }
+
+    private void onRevealFrame(double dtSeconds, long nowNanos) {
+        boolean yMoving = revealYSpring.step(dtSeconds);
+        boolean sMoving = revealScaleSpring.step(dtSeconds);
+        setTranslateY(revealYSpring.getValue());
+        double sc = revealScaleSpring.getValue();
+        setScaleX(sc);
+        setScaleY(sc);
+        if (!yMoving && !sMoving) {
+            setTranslateY(0.0);
+            setScaleX(1.0);
+            setScaleY(1.0);
+            stopRevealLoop();
         }
     }
 

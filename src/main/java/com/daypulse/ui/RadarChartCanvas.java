@@ -87,7 +87,7 @@ public class RadarChartCanvas extends Canvas {
             startValues[i] = currentValues[i];
             targetValues[i] = i < n ? this.axes.get(i).score() / 100.0 : 0.0;
         }
-        if (reduceMotion) {
+        if (reduceMotion || Motion.isReduceMotion()) {
             System.arraycopy(targetValues, 0, currentValues, 0, 5);
             animElapsed = MORPH_SECONDS;
             FrameClock.getInstance().unregister(frameListener);

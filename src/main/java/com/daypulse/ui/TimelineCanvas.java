@@ -44,11 +44,23 @@ public class TimelineCanvas extends Canvas {
     private TimelineScheduler.ScheduledStep selectedStep;
     private Consumer<TimelineScheduler.ScheduledStep> onStepSelected;
 
+    private static final double DRAW_IN_SECONDS = 0.40;
+    private double barReveal = 1.0;
+    private double drawInElapsed = 0.0;
+    private int lastPlanSignature = -1;
+    private boolean animating = false;
+    private final FrameClock.FrameListener frameListener = this::onDrawInTick;
+
     public TimelineCanvas() {
         super(640, 170);
         setOnMouseClicked(this::handleClick);
         widthProperty().addListener((o, ov, nv) -> redraw());
         heightProperty().addListener((o, ov, nv) -> redraw());
+        sceneProperty().addListener((o, ov, nv) -> {
+            if (nv == null) {
+                stopLoop();
+            }
+        });
     }
 
     public void setOnStepSelected(Consumer<TimelineScheduler.ScheduledStep> handler) {
@@ -68,7 +80,43 @@ public class TimelineCanvas extends Canvas {
         if (Math.abs(getHeight() - desiredHeight) > 1.0) {
             setHeight(desiredHeight);
         }
+        int sig = this.plan.isEmpty() ? 0 : (this.plan.lanes().size() * 31 + this.plan.totalDurationMinutes());
+        boolean planChanged = sig != lastPlanSignature;
+        lastPlanSignature = sig;
+        if (planChanged && !this.plan.isEmpty() && !Motion.isReduceMotion()) {
+            barReveal = 0.05;
+            drawInElapsed = 0.0;
+            startLoop();
+        } else if (Motion.isReduceMotion()) {
+            stopLoop();
+            barReveal = 1.0;
+        }
         redraw();
+    }
+
+    private void startLoop() {
+        if (!animating) {
+            animating = true;
+            FrameClock.getInstance().register(frameListener);
+        }
+    }
+
+    private void stopLoop() {
+        if (animating) {
+            animating = false;
+            FrameClock.getInstance().unregister(frameListener);
+        }
+    }
+
+    private void onDrawInTick(double dt, long nowNanos) {
+        drawInElapsed = Math.min(DRAW_IN_SECONDS, drawInElapsed + dt);
+        double t = drawInElapsed / DRAW_IN_SECONDS;
+        barReveal = 1.0 - Math.pow(1.0 - t, 3);
+        redraw();
+        if (drawInElapsed >= DRAW_IN_SECONDS) {
+            barReveal = 1.0;
+            stopLoop();
+        }
     }
 
     public void redraw() {
@@ -149,7 +197,8 @@ public class TimelineCanvas extends Canvas {
 
             for (TimelineScheduler.ScheduledStep step : lane.steps()) {
                 double sx = LEFT_MARGIN + (step.startMinute() / (double) totalMins) * chartWidth;
-                double sw = Math.max(8.0, (step.durationMinutes() / (double) totalMins) * chartWidth - 2.0);
+                double fullSw = Math.max(8.0, (step.durationMinutes() / (double) totalMins) * chartWidth - 2.0);
+                double sw = Math.max(4.0, fullSw * barReveal);
                 Color barColor = switch (step.kind()) {
                     case PREP -> Color.web("#F59E0B");
                     case ACTIVE -> Color.web("#FB7185");

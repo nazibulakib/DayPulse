@@ -8,11 +8,19 @@ import javafx.animation.ParallelTransition;
 import javafx.animation.ScaleTransition;
 import javafx.animation.Timeline;
 import javafx.animation.TranslateTransition;
+import javafx.geometry.Bounds;
 import javafx.scene.CacheHint;
 import javafx.scene.Node;
+import javafx.scene.control.ListCell;
+import javafx.scene.control.ListView;
+import javafx.scene.layout.Pane;
 import javafx.util.Duration;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.DoubleConsumer;
 
 /**
@@ -35,6 +43,16 @@ public final class Motion {
 
     public static final Duration STAGGER_STEP = Duration.millis(30);
     public static final int MAX_STAGGER_ITEMS = 10;
+    /** Global cap enforcing at most 2 simultaneous heavy transitions on screen. */
+    public static final int MAX_HEAVY_ANIMATIONS = 2;
+
+    /** Release token returned by {@link #tryAcquireHeavy()}. */
+    @FunctionalInterface
+    public interface HeavyHandle {
+        void finish();
+    }
+
+    private static final AtomicInteger activeHeavyAnimations = new AtomicInteger(0);
 
     /** Standard Material 3 / fluent easing. */
     public static final Interpolator STANDARD = Interpolator.SPLINE(0.20, 0.00, 0.00, 1.00);
@@ -56,6 +74,162 @@ public final class Motion {
 
     public static void setReduceMotion(boolean reduceMotion) {
         globalReduceMotion = reduceMotion;
+    }
+
+    public static int getActiveHeavyCount() {
+        return activeHeavyAnimations.get();
+    }
+
+    public static boolean canStartHeavy() {
+        return !globalReduceMotion && activeHeavyAnimations.get() < MAX_HEAVY_ANIMATIONS;
+    }
+
+    /**
+     * Attempts to reserve one of the {@value #MAX_HEAVY_ANIMATIONS} concurrent heavy-animation slots.
+     * Returns an idempotent handle that releases the slot on completion, or {@code null} when Reduce Motion
+     * is active or the concurrency cap is already reached.
+     */
+    public static HeavyHandle tryAcquireHeavy() {
+        if (globalReduceMotion) {
+            return null;
+        }
+        while (true) {
+            int cur = activeHeavyAnimations.get();
+            if (cur >= MAX_HEAVY_ANIMATIONS) {
+                return null;
+            }
+            if (activeHeavyAnimations.compareAndSet(cur, cur + 1)) {
+                AtomicBoolean released = new AtomicBoolean(false);
+                return () -> {
+                    if (released.compareAndSet(false, true)) {
+                        activeHeavyAnimations.decrementAndGet();
+                    }
+                };
+            }
+        }
+    }
+
+    public static void resetHeavyBudget() {
+        activeHeavyAnimations.set(0);
+    }
+
+    /**
+     * Checks whether both source and target nodes share a live scene with non-zero bounds
+     * suitable for a shared-element transition.
+     */
+    public static boolean canResolveSharedBounds(Pane overlayLayer, Node sourceNode, Node targetNode) {
+        if (overlayLayer == null || sourceNode == null || targetNode == null) {
+            return false;
+        }
+        if (overlayLayer.getScene() == null
+                || sourceNode.getScene() != overlayLayer.getScene()
+                || targetNode.getScene() != overlayLayer.getScene()) {
+            return false;
+        }
+        Bounds src = sourceNode.localToScene(sourceNode.getBoundsInLocal());
+        Bounds dst = targetNode.localToScene(targetNode.getBoundsInLocal());
+        return src != null && dst != null && src.getWidth() > 2.0 && src.getHeight() > 2.0
+                && dst.getWidth() > 2.0 && dst.getHeight() > 2.0;
+    }
+
+    /**
+     * Shared-element GPU transition flying a cloned preview from {@code sourceNode}'s scene bounds
+     * into {@code targetNode}'s final resting box (scale + translate + fade only). Automatically
+     * falls back to a crisp crossfade when bounds cannot be resolved, Reduce Motion is active,
+     * or the heavy-animation budget is full.
+     */
+    public static void sharedElementExpand(
+            Pane overlayLayer,
+            Node sourceNode,
+            Node targetNode,
+            Node flyingPreview,
+            Duration duration,
+            Runnable onComplete) {
+        if (targetNode == null) {
+            if (onComplete != null) {
+                onComplete.run();
+            }
+            return;
+        }
+        HeavyHandle heavy = null;
+        if (globalReduceMotion
+                || flyingPreview == null
+                || !canResolveSharedBounds(overlayLayer, sourceNode, targetNode)
+                || (heavy = tryAcquireHeavy()) == null) {
+            targetNode.setOpacity(0.0);
+            fadeIn(targetNode, FAST, onComplete);
+            return;
+        }
+
+        final HeavyHandle handle = heavy;
+        Bounds srcLocal = overlayLayer.sceneToLocal(sourceNode.localToScene(sourceNode.getBoundsInLocal()));
+        Bounds dstLocal = overlayLayer.sceneToLocal(targetNode.localToScene(targetNode.getBoundsInLocal()));
+        if (srcLocal == null || dstLocal == null || dstLocal.getWidth() <= 2.0 || dstLocal.getHeight() <= 2.0) {
+            handle.finish();
+            fadeIn(targetNode, FAST, onComplete);
+            return;
+        }
+
+        flyingPreview.setManaged(false);
+        flyingPreview.setMouseTransparent(true);
+        flyingPreview.resizeRelocate(dstLocal.getMinX(), dstLocal.getMinY(), dstLocal.getWidth(), dstLocal.getHeight());
+
+        double dx = (srcLocal.getMinX() + srcLocal.getWidth() / 2.0) - (dstLocal.getMinX() + dstLocal.getWidth() / 2.0);
+        double dy = (srcLocal.getMinY() + srcLocal.getHeight() / 2.0) - (dstLocal.getMinY() + dstLocal.getHeight() / 2.0);
+        double sx = Math.max(0.2, srcLocal.getWidth() / dstLocal.getWidth());
+        double sy = Math.max(0.2, srcLocal.getHeight() / dstLocal.getHeight());
+
+        flyingPreview.setTranslateX(dx);
+        flyingPreview.setTranslateY(dy);
+        flyingPreview.setScaleX(sx);
+        flyingPreview.setScaleY(sy);
+        flyingPreview.setOpacity(0.95);
+        flyingPreview.setCache(true);
+        flyingPreview.setCacheHint(CacheHint.QUALITY);
+
+        overlayLayer.getChildren().add(flyingPreview);
+        targetNode.setOpacity(0.15);
+
+        Duration dur = effectiveDuration(duration == null ? BASE : duration);
+        TranslateTransition move = new TranslateTransition(dur, flyingPreview);
+        move.setFromX(dx);
+        move.setFromY(dy);
+        move.setToX(0.0);
+        move.setToY(0.0);
+        move.setInterpolator(EMPHASIZED);
+
+        ScaleTransition scale = new ScaleTransition(dur, flyingPreview);
+        scale.setFromX(sx);
+        scale.setFromY(sy);
+        scale.setToX(1.0);
+        scale.setToY(1.0);
+        scale.setInterpolator(EMPHASIZED);
+
+        FadeTransition targetIn = new FadeTransition(dur, targetNode);
+        targetIn.setFromValue(0.15);
+        targetIn.setToValue(1.0);
+        targetIn.setInterpolator(DECELERATE);
+
+        ParallelTransition group = new ParallelTransition(move, scale, targetIn);
+        Runnable finishCleanup = () -> {
+            handle.finish();
+            flyingPreview.setCache(false);
+            flyingPreview.setCacheHint(CacheHint.DEFAULT);
+            overlayLayer.getChildren().remove(flyingPreview);
+            targetNode.setOpacity(1.0);
+        };
+        group.statusProperty().addListener((o, ov, nv) -> {
+            if (nv == javafx.animation.Animation.Status.STOPPED) {
+                finishCleanup.run();
+            }
+        });
+        group.setOnFinished(e -> {
+            finishCleanup.run();
+            if (onComplete != null) {
+                onComplete.run();
+            }
+        });
+        group.play();
     }
 
     public static Duration effectiveDuration(Duration requested) {
@@ -246,6 +420,38 @@ public final class Motion {
             n.setTranslateX(0.0);
             n.setTranslateY(0.0);
         }
+    }
+
+    /**
+     * Staggers currently rendered non-empty cells of a virtualized {@link ListView} on the very
+     * first non-empty load for {@code listKey}, skipping subsequent sorts, filters, or refreshes.
+     */
+    public static void staggerListViewOnFirstLoad(
+            ListView<?> listView,
+            Set<String> revealedKeys,
+            String listKey) {
+        if (listView == null || revealedKeys == null || listKey == null
+                || listView.getItems() == null || listView.getItems().isEmpty()) {
+            return;
+        }
+        if (globalReduceMotion || revealedKeys.contains(listKey)) {
+            return;
+        }
+        revealedKeys.add(listKey);
+        javafx.application.Platform.runLater(() -> {
+            List<Node> cells = new ArrayList<>();
+            for (Node node : listView.lookupAll(".list-cell")) {
+                if (node instanceof ListCell<?> cell && !cell.isEmpty() && cell.isVisible()) {
+                    cells.add(cell);
+                    if (cells.size() >= MAX_STAGGER_ITEMS) {
+                        break;
+                    }
+                }
+            }
+            if (!cells.isEmpty()) {
+                stagger(cells, 0.0, 8.0, FAST);
+            }
+        });
     }
 
     /**

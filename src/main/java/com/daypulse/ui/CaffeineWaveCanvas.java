@@ -3,11 +3,6 @@ package com.daypulse.ui;
 import com.daypulse.core.ThemeMode;
 import com.daypulse.util.TimeUtil;
 import com.daypulse.vitality.CaffeineModel;
-import javafx.animation.KeyFrame;
-import javafx.animation.KeyValue;
-import javafx.animation.Timeline;
-import javafx.beans.property.DoubleProperty;
-import javafx.beans.property.SimpleDoubleProperty;
 import javafx.geometry.VPos;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
@@ -18,7 +13,6 @@ import javafx.scene.paint.LinearGradient;
 import javafx.scene.paint.Stop;
 import javafx.scene.text.Font;
 import javafx.scene.text.TextAlignment;
-import javafx.util.Duration;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -33,8 +27,10 @@ import java.util.Locale;
  */
 public class CaffeineWaveCanvas extends Pane {
 
+    private static final double REVEAL_SECONDS = 0.45;
+    private static final double MORPH_SECONDS = 0.30;
+
     private final Canvas canvas = new Canvas();
-    private final DoubleProperty reveal = new SimpleDoubleProperty(1.0);
 
     private List<CaffeineModel.CurvePoint> points = List.of();
     private LocalDateTime dayStart = LocalDate.now().atStartOfDay();
@@ -47,19 +43,38 @@ public class CaffeineWaveCanvas extends Pane {
     private boolean use24Hour = false;
     private ThemeMode themeMode = ThemeMode.DARK;
     private int hoveredIndex = -1;
-    private Timeline revealTimeline;
+
+    private double[] startBaseMgs = new double[0];
+    private double[] currentBaseMgs = new double[0];
+    private double[] targetBaseMgs = new double[0];
+    private double[] startWhatIfMgs = new double[0];
+    private double[] currentWhatIfMgs = new double[0];
+    private double[] targetWhatIfMgs = new double[0];
+    private double[] bufXs = new double[0];
+    private double[] bufYsBase = new double[0];
+    private double[] bufYsWhatIf = new double[0];
+    private boolean hasRenderedOnce = false;
+    private boolean morphMode = false;
+    private double reveal = 1.0;
+    private double animElapsed = 0.0;
+    private boolean animating = false;
+    private final FrameClock.FrameListener frameListener = this::onFrameTick;
 
     public CaffeineWaveCanvas() {
         setMinSize(0, 180);
         setPrefHeight(195);
         canvas.setManaged(false);
         getChildren().add(canvas);
-        reveal.addListener((o, ov, nv) -> draw());
 
         setOnMouseMoved(e -> updateHover(e.getX()));
         setOnMouseExited(e -> {
             hoveredIndex = -1;
             draw();
+        });
+        sceneProperty().addListener((o, ov, nv) -> {
+            if (nv == null) {
+                stopLoop();
+            }
         });
     }
 
@@ -97,23 +112,100 @@ public class CaffeineWaveCanvas extends Pane {
         this.use24Hour = use24Hour;
         this.themeMode = themeMode != null ? themeMode : ThemeMode.DARK;
 
-        if (animate && !reduceMotion) {
-            playReveal();
+        int n = this.points.size();
+        ensureBuffers(n);
+        for (int i = 0; i < n; i++) {
+            double nb = this.points.get(i).baseMg();
+            double nw = this.points.get(i).withWhatIfMg();
+            startBaseMgs[i] = i < currentBaseMgs.length ? currentBaseMgs[i] : nb;
+            targetBaseMgs[i] = nb;
+            startWhatIfMgs[i] = i < currentWhatIfMgs.length ? currentWhatIfMgs[i] : nw;
+            targetWhatIfMgs[i] = nw;
+        }
+
+        if (animate && !reduceMotion && !Motion.isReduceMotion() && n > 0) {
+            if (hasRenderedOnce && startBaseMgs.length == n) {
+                morphMode = true;
+                reveal = 1.0;
+            } else {
+                morphMode = false;
+                reveal = 0.0;
+                System.arraycopy(targetBaseMgs, 0, currentBaseMgs, 0, n);
+                System.arraycopy(targetWhatIfMgs, 0, currentWhatIfMgs, 0, n);
+            }
+            hasRenderedOnce = true;
+            animElapsed = 0.0;
+            startLoop();
         } else {
-            reveal.set(1.0);
+            stopLoop();
+            if (n > 0) {
+                System.arraycopy(targetBaseMgs, 0, currentBaseMgs, 0, n);
+                System.arraycopy(targetWhatIfMgs, 0, currentWhatIfMgs, 0, n);
+            }
+            hasRenderedOnce = n > 0;
+            reveal = 1.0;
             draw();
         }
     }
 
-    private void playReveal() {
-        if (revealTimeline != null) {
-            revealTimeline.stop();
+    private void ensureBuffers(int n) {
+        if (targetBaseMgs.length != n) {
+            double[] oldB = currentBaseMgs;
+            double[] oldW = currentWhatIfMgs;
+            startBaseMgs = new double[n];
+            currentBaseMgs = new double[n];
+            targetBaseMgs = new double[n];
+            startWhatIfMgs = new double[n];
+            currentWhatIfMgs = new double[n];
+            targetWhatIfMgs = new double[n];
+            bufXs = new double[n];
+            bufYsBase = new double[n];
+            bufYsWhatIf = new double[n];
+            if (oldB.length == n) {
+                System.arraycopy(oldB, 0, currentBaseMgs, 0, n);
+                System.arraycopy(oldW, 0, currentWhatIfMgs, 0, n);
+            }
         }
-        reveal.set(0.0);
-        revealTimeline = new Timeline(
-                new KeyFrame(Duration.ZERO, new KeyValue(reveal, 0.0)),
-                new KeyFrame(MotionTokens.SLOW, new KeyValue(reveal, 1.0, MotionTokens.EASE_OUT)));
-        revealTimeline.play();
+    }
+
+    private void startLoop() {
+        if (!animating) {
+            animating = true;
+            FrameClock.getInstance().register(frameListener);
+        }
+    }
+
+    private void stopLoop() {
+        if (animating) {
+            animating = false;
+            FrameClock.getInstance().unregister(frameListener);
+        }
+    }
+
+    private void onFrameTick(double dt, long nowNanos) {
+        double dur = morphMode ? MORPH_SECONDS : REVEAL_SECONDS;
+        animElapsed = Math.min(dur, animElapsed + dt);
+        double t = animElapsed / dur;
+        double eased = 1.0 - Math.pow(1.0 - t, 3);
+        int n = Math.min(points.size(), targetBaseMgs.length);
+        if (morphMode) {
+            for (int i = 0; i < n; i++) {
+                currentBaseMgs[i] = startBaseMgs[i] + (targetBaseMgs[i] - startBaseMgs[i]) * eased;
+                currentWhatIfMgs[i] = startWhatIfMgs[i] + (targetWhatIfMgs[i] - startWhatIfMgs[i]) * eased;
+            }
+            reveal = 1.0;
+        } else {
+            reveal = eased;
+        }
+        draw();
+        if (animElapsed >= dur) {
+            reveal = 1.0;
+            if (n > 0) {
+                System.arraycopy(targetBaseMgs, 0, currentBaseMgs, 0, n);
+                System.arraycopy(targetWhatIfMgs, 0, currentWhatIfMgs, 0, n);
+            }
+            stopLoop();
+        }
     }
 
     private void updateHover(double mouseX) {
@@ -211,16 +303,19 @@ public class CaffeineWaveCanvas extends Pane {
         // Curves
         if (!points.isEmpty()) {
             int n = points.size();
-            int drawCount = Math.max(2, (int) Math.ceil(n * reveal.get()));
-            double[] xs = new double[n];
-            double[] ysBase = new double[n];
-            double[] ysWhatIf = new double[n];
+            ensureBuffers(n);
+            int drawCount = Math.max(2, (int) Math.ceil(n * reveal));
+            double[] xs = bufXs;
+            double[] ysBase = bufYsBase;
+            double[] ysWhatIf = bufYsWhatIf;
 
             for (int i = 0; i < n; i++) {
                 double hours = java.time.Duration.between(dayStart, points.get(i).time()).toMinutes() / 60.0;
+                double baseVal = i < currentBaseMgs.length ? currentBaseMgs[i] : points.get(i).baseMg();
+                double whatIfVal = i < currentWhatIfMgs.length ? currentWhatIfMgs[i] : points.get(i).withWhatIfMg();
                 xs[i] = padLeft + (hours / totalHours) * plotW;
-                ysBase[i] = padTop + plotH * (1.0 - Math.min(1.0, points.get(i).baseMg() / maxY));
-                ysWhatIf[i] = padTop + plotH * (1.0 - Math.min(1.0, points.get(i).withWhatIfMg() / maxY));
+                ysBase[i] = padTop + plotH * (1.0 - Math.min(1.0, baseVal / maxY));
+                ysWhatIf[i] = padTop + plotH * (1.0 - Math.min(1.0, whatIfVal / maxY));
             }
 
             // Ghost "If I have another" dashed curve

@@ -21,6 +21,7 @@ import com.daypulse.ui.CaffeineWaveCanvas;
 import com.daypulse.ui.Card;
 import com.daypulse.ui.Chip;
 import com.daypulse.ui.FocusRingCanvas;
+import com.daypulse.ui.Motion;
 import com.daypulse.ui.MotionTokens;
 import com.daypulse.ui.controls.ModernComboBox;
 import com.daypulse.ui.controls.ModernSlider;
@@ -92,6 +93,10 @@ public class VitalityModule extends DayPulseModule {
     private ToggleSwitch whatIfCheck;
 
     private Label activeMgLabel;
+    private double lastDisplayedActiveMg = 0.0;
+    private boolean activeMgPrimed = false;
+    private Animation activeMgCountUp;
+    private boolean drinksFirstStaggered = false;
     private Label todayTotalLabel;
     private Chip guidelineChip;
     private Label bedtimeProjectionLabel;
@@ -524,7 +529,20 @@ public class VitalityModule extends DayPulseModule {
         double totalToday = model.totalIntakeMg(todayLogs);
         double atBedtime = model.concentrationWithHypothetical(todayLogs, hypothetical, bedtime, halfLife);
 
-        activeMgLabel.setText(Math.round(activeNow) + " mg");
+        if (activeMgCountUp != null) {
+            activeMgCountUp.stop();
+        }
+        boolean reduce = context.getMotionSettings().isReduceMotion() || Motion.isReduceMotion();
+        if (!animate || !activeMgPrimed || reduce) {
+            activeMgLabel.setText(Math.round(activeNow) + " mg");
+        } else {
+            double fromMg = lastDisplayedActiveMg;
+            activeMgCountUp = Motion.countUp(
+                    fromMg, activeNow, Motion.BASE,
+                    val -> activeMgLabel.setText(Math.round(val) + " mg"));
+        }
+        lastDisplayedActiveMg = activeNow;
+        activeMgPrimed = true;
         todayTotalLabel.setText(String.format(Locale.ROOT, "Today: %.0f / 400 mg", totalToday));
         boolean overGuideline = totalToday > CaffeineModel.DAILY_GUIDELINE_MG;
         guidelineChip.getStyleClass().removeAll("chip-mint", "chip-coral");
@@ -584,6 +602,11 @@ public class VitalityModule extends DayPulseModule {
             chipBtn.setAccessibleText("Remove " + log.beverageName());
             chipBtn.setOnAction(e -> removeDrink(log));
             loggedDrinksPane.getChildren().add(chipBtn);
+        }
+        if (!drinksFirstStaggered && !loggedDrinksPane.getChildren().isEmpty()
+                && !context.getMotionSettings().isReduceMotion()) {
+            drinksFirstStaggered = true;
+            Motion.stagger(loggedDrinksPane.getChildren(), 0.0, 6.0, Motion.FAST);
         }
     }
 
