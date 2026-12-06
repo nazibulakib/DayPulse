@@ -21,8 +21,12 @@ import com.daypulse.ui.CaffeineWaveCanvas;
 import com.daypulse.ui.Card;
 import com.daypulse.ui.Chip;
 import com.daypulse.ui.FocusRingCanvas;
-import com.daypulse.ui.Icons;
 import com.daypulse.ui.MotionTokens;
+import com.daypulse.ui.controls.ModernComboBox;
+import com.daypulse.ui.controls.ModernSlider;
+import com.daypulse.ui.controls.SegmentedControl;
+import com.daypulse.ui.controls.SvgIcons;
+import com.daypulse.ui.controls.ToggleSwitch;
 import com.daypulse.web.HtmlEscape;
 import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
@@ -33,14 +37,9 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
-import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
-import javafx.scene.control.ScrollPane;
-import javafx.scene.control.Slider;
 import javafx.scene.control.TextField;
-import javafx.scene.control.ToggleButton;
-import javafx.scene.control.ToggleGroup;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -85,9 +84,12 @@ public class VitalityModule extends DayPulseModule {
     private ComboBox<Beverage> beverageCombo;
     private TextField mgField;
     private ComboBox<String> timeOptionCombo;
-    private Slider sleepThresholdSlider;
+    private ModernSlider sleepThresholdSlider;
     private Label sleepThresholdValueLabel;
-    private CheckBox whatIfCheck;
+    private ModernSlider halfLifeSlider;
+    private Label halfLifeValueLabel;
+    private boolean updatingHalfLifeUi = false;
+    private ToggleSwitch whatIfCheck;
 
     private Label activeMgLabel;
     private Label todayTotalLabel;
@@ -97,16 +99,15 @@ public class VitalityModule extends DayPulseModule {
     private Label daylightAnchorLabel;
     private FlowPane loggedDrinksPane;
 
-    private ToggleButton sprint25Btn;
-    private ToggleButton sprint50Btn;
+    private SegmentedControl<Integer> sprintModeSegment;
     private Button startPauseBtn;
     private Button resetTimerBtn;
     private Button skipBreakBtn;
     private Label breakReminderLabel;
     private Label outdoorSlotSuggestionLabel;
-    private CheckBox playFocusMusicCheck;
+    private ToggleSwitch playFocusMusicCheck;
     private ComboBox<String> focusRadioChoiceCombo;
-    private CheckBox lowerBreakMusicCheck;
+    private ToggleSwitch lowerBreakMusicCheck;
 
     private int focusMinutesToday = 0;
 
@@ -129,7 +130,7 @@ public class VitalityModule extends DayPulseModule {
 
     @Override
     public Node createIcon() {
-        return Icons.vitalityFocus();
+        return SvgIcons.sized(SvgIcons.Icon.ACTIVITY, 20);
     }
 
     @Override
@@ -235,8 +236,7 @@ public class VitalityModule extends DayPulseModule {
 
         // Log Drink row
         List<Beverage> catalog = context.getBeverageCatalog().loadCatalog();
-        beverageCombo = new ComboBox<>(FXCollections.observableArrayList(catalog));
-        beverageCombo.getStyleClass().add("dp-combo");
+        beverageCombo = new ModernComboBox<>(FXCollections.observableArrayList(catalog));
         beverageCombo.setPrefWidth(180);
         beverageCombo.setMinWidth(140);
         beverageCombo.setValue(catalog.get(0));
@@ -256,8 +256,7 @@ public class VitalityModule extends DayPulseModule {
             }
         });
 
-        timeOptionCombo = new ComboBox<>();
-        timeOptionCombo.getStyleClass().add("dp-combo");
+        timeOptionCombo = new ModernComboBox<>();
         timeOptionCombo.setPrefWidth(110);
         timeOptionCombo.setMinWidth(95);
         refreshTimeOptions();
@@ -273,10 +272,8 @@ public class VitalityModule extends DayPulseModule {
         HBox logRow = new HBox(8, beverageCombo, mgField, mgSuffix, timeOptionCombo, logBtn);
         logRow.setAlignment(Pos.CENTER_LEFT);
 
-        whatIfCheck = new CheckBox("Preview \"If I have another\" right now (dashed curve)");
-        whatIfCheck.getStyleClass().add("dp-check");
-        whatIfCheck.setWrapText(true);
-        whatIfCheck.setMinHeight(Region.USE_PREF_SIZE);
+        whatIfCheck = new ToggleSwitch("Preview \"If I have another\" right now (dashed curve)");
+        whatIfCheck.setAccentTone(ModernSlider.AccentTone.BLUE);
         whatIfCheck.setOnAction(e -> refreshCurve(false));
 
         loggedDrinksPane = new FlowPane(8, 6);
@@ -306,17 +303,47 @@ public class VitalityModule extends DayPulseModule {
         daylightAnchorLabel.getStyleClass().addAll("type-12", "text-muted");
         header.getChildren().addAll(title, spacer, daylightAnchorLabel);
 
-        sleepThresholdSlider = new Slider(25, 100, CaffeineModel.DEFAULT_SLEEP_THRESHOLD_MG);
+        sleepThresholdSlider = new ModernSlider(25, 100, CaffeineModel.DEFAULT_SLEEP_THRESHOLD_MG);
+        sleepThresholdSlider.setAccentTone(ModernSlider.AccentTone.BLUE);
+        sleepThresholdSlider.setMajorTickUnit(25);
+        sleepThresholdSlider.setValueSuffix(" mg");
         sleepThresholdSlider.setAccessibleText("Bedtime sleep threshold in milligrams");
-        sleepThresholdSlider.setPrefWidth(140);
+        sleepThresholdSlider.setPrefWidth(130);
         sleepThresholdValueLabel = new Label("50 mg threshold");
         sleepThresholdValueLabel.getStyleClass().addAll("type-12", "text-muted");
+        sleepThresholdValueLabel.setMinWidth(Region.USE_PREF_SIZE);
         sleepThresholdSlider.valueProperty().addListener((o, ov, nv) -> {
             long rounded = Math.round(nv.doubleValue() / 5.0) * 5;
             sleepThresholdValueLabel.setText(rounded + " mg threshold");
             refreshCurve(false);
         });
-        HBox controls = new HBox(10, new Label("Sleep threshold:"), sleepThresholdSlider, sleepThresholdValueLabel);
+
+        double initHalfLife = context.getSettings().caffeineHalfLifeHours();
+        halfLifeSlider = new ModernSlider(3.0, 8.0, initHalfLife);
+        halfLifeSlider.setAccentTone(ModernSlider.AccentTone.VIOLET);
+        halfLifeSlider.setMajorTickUnit(1.0);
+        halfLifeSlider.setMinorTickCount(1);
+        halfLifeSlider.setSnapToTicks(true);
+        halfLifeSlider.setValueSuffix(" h");
+        halfLifeSlider.setAccessibleText("Caffeine half-life in hours");
+        halfLifeSlider.setPrefWidth(120);
+        halfLifeValueLabel = new Label(String.format(Locale.ROOT, "%.1f h half-life", initHalfLife));
+        halfLifeValueLabel.getStyleClass().addAll("type-12", "text-muted");
+        halfLifeValueLabel.setMinWidth(Region.USE_PREF_SIZE);
+        halfLifeSlider.valueProperty().addListener((o, ov, nv) -> {
+            if (updatingHalfLifeUi) {
+                return;
+            }
+            double rounded = Math.round(nv.doubleValue() * 2.0) / 2.0;
+            halfLifeValueLabel.setText(String.format(Locale.ROOT, "%.1f h half-life", rounded));
+            if (Math.abs(context.getSettings().caffeineHalfLifeHours() - rounded) > 0.01) {
+                context.updateSettings(context.getSettings().withCaffeineHalfLifeHours(rounded));
+            }
+        });
+
+        FlowPane controls = new FlowPane(10, 6,
+                new Label("Sleep threshold:"), sleepThresholdSlider, sleepThresholdValueLabel,
+                new Label("Half-life:"), halfLifeSlider, halfLifeValueLabel);
         controls.setAlignment(Pos.CENTER_LEFT);
 
         card.getChildren().addAll(header, waveCanvas, controls);
@@ -335,21 +362,19 @@ public class VitalityModule extends DayPulseModule {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
-        ToggleGroup sprintGroup = new ToggleGroup();
-        sprint25Btn = new ToggleButton("25m");
-        sprint25Btn.setToggleGroup(sprintGroup);
-        sprint25Btn.setSelected(true);
-        sprint25Btn.setMinWidth(Region.USE_PREF_SIZE);
-        sprint25Btn.getStyleClass().add("chip-btn");
-        sprint25Btn.setOnAction(e -> selectSprintDuration(25));
+        sprintModeSegment = new SegmentedControl<>(List.of(
+                new SegmentedControl.Segment<>(25, "25m"),
+                new SegmentedControl.Segment<>(50, "50m")
+        ));
+        sprintModeSegment.setAccentTone(ModernSlider.AccentTone.BLUE);
+        sprintModeSegment.setSelectedValue(25);
+        sprintModeSegment.selectedValueProperty().addListener((o, ov, nv) -> {
+            if (nv != null) {
+                selectSprintDuration(nv);
+            }
+        });
 
-        sprint50Btn = new ToggleButton("50m");
-        sprint50Btn.setToggleGroup(sprintGroup);
-        sprint50Btn.setMinWidth(Region.USE_PREF_SIZE);
-        sprint50Btn.getStyleClass().add("chip-btn");
-        sprint50Btn.setOnAction(e -> selectSprintDuration(50));
-
-        header.getChildren().addAll(title, spacer, sprint25Btn, sprint50Btn);
+        header.getChildren().addAll(title, spacer, sprintModeSegment);
 
         StackPane ringHolder = new StackPane(focusRing);
         ringHolder.setAlignment(Pos.CENTER);
@@ -396,23 +421,18 @@ public class VitalityModule extends DayPulseModule {
         outdoorSlotSuggestionLabel.setWrapText(true);
         outdoorSlotSuggestionLabel.setMinHeight(Region.USE_PREF_SIZE);
 
-        playFocusMusicCheck = new CheckBox("Play focus radio when sprint starts");
-        playFocusMusicCheck.getStyleClass().addAll("dp-check", "type-12");
-        playFocusMusicCheck.setWrapText(true);
-        playFocusMusicCheck.setMinHeight(Region.USE_PREF_SIZE);
-        focusRadioChoiceCombo = new ComboBox<>(FXCollections.observableArrayList(
+        playFocusMusicCheck = new ToggleSwitch("Play focus radio when sprint starts");
+        playFocusMusicCheck.setAccentTone(ModernSlider.AccentTone.ROSE);
+        focusRadioChoiceCombo = new ModernComboBox<>(FXCollections.observableArrayList(
                 "Mood Match (Focus)", "Preset 1", "Preset 2", "Preset 3", "Preset 4", "Preset 5", "Preset 6"));
-        focusRadioChoiceCombo.getStyleClass().add("dp-combo");
         focusRadioChoiceCombo.setMinWidth(Region.USE_PREF_SIZE);
         focusRadioChoiceCombo.setMaxWidth(Double.MAX_VALUE);
         focusRadioChoiceCombo.setValue("Mood Match (Focus)");
         focusRadioChoiceCombo.setAccessibleText("Focus sprint radio source");
         VBox focusRadioRow = new VBox(6, playFocusMusicCheck, focusRadioChoiceCombo);
 
-        lowerBreakMusicCheck = new CheckBox("Lower radio volume during breaks");
-        lowerBreakMusicCheck.getStyleClass().addAll("dp-check", "type-12");
-        lowerBreakMusicCheck.setWrapText(true);
-        lowerBreakMusicCheck.setMinHeight(Region.USE_PREF_SIZE);
+        lowerBreakMusicCheck = new ToggleSwitch("Lower radio volume during breaks");
+        lowerBreakMusicCheck.setAccentTone(ModernSlider.AccentTone.MINT);
         lowerBreakMusicCheck.setSelected(true);
         lowerBreakMusicCheck.selectedProperty().addListener((o, ov, selected) -> {
             if (focusTimer.getPhase().isBreak()) {
@@ -484,6 +504,12 @@ public class VitalityModule extends DayPulseModule {
         LocalDateTime dayStart = today.atStartOfDay();
         LocalDateTime bedtime = CaffeineModel.effectiveBedtime(today, settings.bedtime());
         double halfLife = settings.caffeineHalfLifeHours();
+        if (halfLifeSlider != null && Math.abs(halfLifeSlider.getValue() - halfLife) > 0.05) {
+            updatingHalfLifeUi = true;
+            halfLifeSlider.setValue(halfLife);
+            halfLifeValueLabel.setText(String.format(Locale.ROOT, "%.1f h half-life", halfLife));
+            updatingHalfLifeUi = false;
+        }
         double threshold = Math.round(sleepThresholdSlider.getValue() / 5.0) * 5.0;
 
         DrinkLog hypothetical = null;
@@ -583,7 +609,9 @@ public class VitalityModule extends DayPulseModule {
 
     private void toggleFocusTimer() {
         if (focusTimer.getPhase() == FocusPhase.IDLE) {
-            int mins = sprint50Btn.isSelected() ? 50 : 25;
+            int mins = sprintModeSegment != null && sprintModeSegment.getSelectedValue() != null
+                    ? sprintModeSegment.getSelectedValue()
+                    : 25;
             focusTimer.startSprint(mins);
             context.getPlayerEngine().setSustainedAttenuation(1.0);
             if (playFocusMusicCheck.isSelected()) {
@@ -662,8 +690,9 @@ public class VitalityModule extends DayPulseModule {
         boolean onBreak = phase.isBreak();
         skipBreakBtn.setVisible(onBreak);
         skipBreakBtn.setManaged(onBreak);
-        sprint25Btn.setDisable(phase != FocusPhase.IDLE);
-        sprint50Btn.setDisable(phase != FocusPhase.IDLE);
+        if (sprintModeSegment != null) {
+            sprintModeSegment.setDisable(phase != FocusPhase.IDLE);
+        }
 
         focusRing.update(
                 focusTimer.progressFraction(),

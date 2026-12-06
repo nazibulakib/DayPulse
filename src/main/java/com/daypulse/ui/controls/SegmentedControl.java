@@ -62,6 +62,7 @@ public class SegmentedControl<T> extends StackPane {
     public SegmentedControl(List<Segment<T>> initialItems) {
         getStyleClass().addAll("segmented-control", ModernSlider.AccentTone.AMBER.styleClass());
         setAlignment(Pos.CENTER_LEFT);
+        setMinWidth(Region.USE_PREF_SIZE);
         setFocusTraversable(true);
         setAccessibleRole(AccessibleRole.TAB_PANE);
         setAccessibleText("Segmented control");
@@ -160,6 +161,7 @@ public class SegmentedControl<T> extends StackPane {
             Button btn = new Button(seg.label());
             btn.getStyleClass().addAll("segmented-item", "type-12", "type-medium");
             btn.setFocusTraversable(false);
+            btn.setMinWidth(Region.USE_PREF_SIZE);
             btn.setMaxWidth(Double.MAX_VALUE);
             HBox.setHgrow(btn, Priority.SOMETIMES);
             if (seg.icon() != null) {

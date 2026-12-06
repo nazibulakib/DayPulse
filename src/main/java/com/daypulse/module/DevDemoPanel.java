@@ -6,12 +6,15 @@ import com.daypulse.core.DemoOverrides.AqiOverride;
 import com.daypulse.core.DemoOverrides.TimeOfDayOverride;
 import com.daypulse.core.DemoOverrides.WeatherConditionOverride;
 import com.daypulse.ui.Chip;
-import com.daypulse.ui.Icons;
+import com.daypulse.ui.controls.IconButton;
+import com.daypulse.ui.controls.ModernComboBox;
+import com.daypulse.ui.controls.ModernSlider;
+import com.daypulse.ui.controls.SvgIcons;
+import com.daypulse.ui.controls.ToggleSwitch;
 import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
-import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
@@ -26,10 +29,10 @@ import javafx.scene.layout.VBox;
 public class DevDemoPanel extends VBox {
 
     private final AppContext context;
-    private final ComboBox<WeatherConditionOverride> weatherCombo = new ComboBox<>();
-    private final ComboBox<AqiOverride> aqiCombo = new ComboBox<>();
-    private final ComboBox<TimeOfDayOverride> timeCombo = new ComboBox<>();
-    private final CheckBox offlineCheck = new CheckBox("Simulate Offline (forces cache fallback)");
+    private final ComboBox<WeatherConditionOverride> weatherCombo = new ModernComboBox<>();
+    private final ComboBox<AqiOverride> aqiCombo = new ModernComboBox<>();
+    private final ComboBox<TimeOfDayOverride> timeCombo = new ModernComboBox<>();
+    private final ToggleSwitch offlineCheck = new ToggleSwitch("Simulate Offline (forces cache fallback)");
     private final Runnable onTogglePerfHud;
     private final Runnable onStartAutopilot;
     private final Runnable onOpenControlsGallery;
@@ -98,10 +101,7 @@ public class DevDemoPanel extends VBox {
         shortcut.getStyleClass().addAll("type-12", "text-muted");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        Button closeBtn = new Button();
-        closeBtn.setGraphic(Icons.closeIcon());
-        closeBtn.getStyleClass().add("icon-btn");
-        closeBtn.setAccessibleText("Close Dev Demo Panel");
+        IconButton closeBtn = new IconButton(SvgIcons.Icon.CLOSE, "Close Dev Demo Panel", "Close (Ctrl+Shift+D)");
         closeBtn.setOnAction(e -> close());
         header.getChildren().addAll(badge, shortcut, spacer, closeBtn);
 
@@ -120,8 +120,7 @@ public class DevDemoPanel extends VBox {
         timeCombo.setItems(FXCollections.observableArrayList(TimeOfDayOverride.values()));
         timeCombo.setOnAction(e -> pushOverrides());
 
-        offlineCheck.getStyleClass().add("dp-check");
-        offlineCheck.setWrapText(true);
+        offlineCheck.setAccentTone(ModernSlider.AccentTone.CORAL);
         offlineCheck.setOnAction(e -> pushOverrides());
 
         Button resetBtn = new Button("Reset to Live Conditions");

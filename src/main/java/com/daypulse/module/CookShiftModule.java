@@ -17,9 +17,17 @@ import com.daypulse.core.DigestSection;
 import com.daypulse.ui.Card;
 import com.daypulse.ui.Chip;
 import com.daypulse.ui.FrameClock;
-import com.daypulse.ui.Icons;
 import com.daypulse.ui.MotionTokens;
 import com.daypulse.ui.TimelineCanvas;
+import com.daypulse.ui.controls.AnimatedTabs;
+import com.daypulse.ui.controls.ModernComboBox;
+import com.daypulse.ui.controls.ModernSlider;
+import com.daypulse.ui.controls.SegmentedControl;
+import com.daypulse.ui.controls.SmoothScroll;
+import com.daypulse.ui.controls.StateBanner;
+import com.daypulse.ui.controls.Stepper;
+import com.daypulse.ui.controls.SvgIcons;
+import com.daypulse.ui.controls.ToggleSwitch;
 import com.daypulse.util.TimeUtil;
 import com.daypulse.web.HtmlEscape;
 import javafx.application.Platform;
@@ -30,15 +38,12 @@ import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.ScrollPane;
-import javafx.scene.control.Slider;
-import javafx.scene.control.Tab;
-import javafx.scene.control.TabPane;
 import javafx.scene.control.TextField;
-import javafx.scene.control.ToggleButton;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
@@ -88,16 +93,15 @@ public class CookShiftModule extends DayPulseModule {
     private Chip recipeCategoryChip;
     private Chip recipeAttributionChip;
     private Label recipeTimeLabel;
-    private Slider servingsSlider;
-    private Label servingsValueLabel;
-    private ToggleButton unitToggleBtn;
+    private Stepper servingsStepper;
+    private SegmentedControl<Boolean> unitSegment;
 
     private ListView<Ingredient> ingredientListView;
     private VBox substitutionBox;
     private ListView<String> stepsListView;
-    private ToggleButton airFryerModeBtn;
+    private ToggleSwitch airFryerModeBtn;
     private TextField manualOvenTempField;
-    private ComboBox<String> manualOvenScaleCombo;
+    private SegmentedControl<String> manualOvenScaleSegment;
     private TextField manualOvenMinField;
     private Label manualAirFryerResultLabel;
 
@@ -109,13 +113,13 @@ public class CookShiftModule extends DayPulseModule {
     private ListView<NutritionService.IngredientNutrition> nutritionBreakdownList;
 
     private FlowPane timelineDishChipsPane;
+    private ComboBox<String> targetServeTimeCombo;
     private Label timelineStatusLabel;
     private Label timelineAlertBanner;
     private Label busyWarningLabel;
     private Label selectedStepLabel;
     private Button timelineStartBtn;
-    private TabPane inspectorTabs;
-    private Tab timelineTab;
+    private AnimatedTabs inspectorTabs;
 
     private Recipe baseRecipe;
     private Recipe scaledRecipe;
@@ -149,7 +153,7 @@ public class CookShiftModule extends DayPulseModule {
 
     @Override
     public Node createIcon() {
-        return Icons.cookingFlame();
+        return SvgIcons.sized(SvgIcons.Icon.FLAME, 20);
     }
 
     @Override
@@ -263,7 +267,8 @@ public class CookShiftModule extends DayPulseModule {
         recipeListView = new ListView<>();
         recipeListView.setPrefHeight(164);
         recipeListView.setMinHeight(136);
-        recipeListView.setPlaceholder(new Label("No recipes loaded yet."));
+        recipeListView.setPlaceholder(StateBanner.placeholder("No recipes loaded yet."));
+        SmoothScroll.attachListView(recipeListView);
         recipeListView.setCellFactory(lv -> new ListCell<>() {
             private final Label titleLbl = new Label();
             private final Label subLbl = new Label();
@@ -308,7 +313,7 @@ public class CookShiftModule extends DayPulseModule {
         clip.setArcHeight(14);
         thumbView.setClip(clip);
 
-        thumbHolder = new StackPane(Icons.cookingFlame(), thumbView);
+        thumbHolder = new StackPane(SvgIcons.sized(SvgIcons.Icon.FLAME, 26), thumbView);
         thumbHolder.setMinSize(68, 68);
         thumbHolder.setMaxSize(68, 68);
         thumbHolder.setStyle("-fx-background-radius: 14px; -fx-background-color: rgba(110, 231, 183, 0.16);");
@@ -335,27 +340,24 @@ public class CookShiftModule extends DayPulseModule {
         headRow.setAlignment(Pos.CENTER_LEFT);
 
         // Scaling & units bar
-        servingsSlider = new Slider(1, 12, 4);
-        servingsSlider.setMajorTickUnit(1);
-        servingsSlider.setMinorTickCount(0);
-        servingsSlider.setSnapToTicks(true);
-        servingsSlider.valueProperty().addListener((o, ov, nv) -> applyScaling((int) Math.round(nv.doubleValue()), true));
+        servingsStepper = new Stepper(1, 24, 4, 1);
+        servingsStepper.setDisplayMinWidth(96);
+        servingsStepper.setValueFormatter(v -> v + (v == 1 ? " serving" : " servings"));
+        servingsStepper.valueProperty().addListener((o, ov, nv) -> applyScaling(nv.intValue(), true));
 
-        servingsValueLabel = new Label("4 servings");
-        servingsValueLabel.getStyleClass().add("type-14");
-        servingsValueLabel.setMinWidth(Region.USE_PREF_SIZE);
-
-        unitToggleBtn = new ToggleButton("Units: Imperial");
-        unitToggleBtn.getStyleClass().addAll("chip-btn", "type-12");
-        unitToggleBtn.setMinWidth(Region.USE_PREF_SIZE);
-        unitToggleBtn.setOnAction(e -> {
-            metricUnits = unitToggleBtn.isSelected();
-            unitToggleBtn.setText(metricUnits ? "Units: Metric" : "Units: Imperial");
-            applyScaling((int) Math.round(servingsSlider.getValue()), false);
+        unitSegment = new SegmentedControl<>(List.of(
+                new SegmentedControl.Segment<>(false, "Imperial"),
+                new SegmentedControl.Segment<>(true, "Metric")
+        ));
+        unitSegment.setAccentTone(ModernSlider.AccentTone.MINT);
+        unitSegment.selectedValueProperty().addListener((o, ov, nv) -> {
+            if (nv != null) {
+                metricUnits = nv;
+                applyScaling(servingsStepper.getValue(), false);
+            }
         });
 
-        HBox scaleRow = new HBox(8, servingsSlider, servingsValueLabel);
-        HBox.setHgrow(servingsSlider, Priority.ALWAYS);
+        HBox scaleRow = new HBox(10, servingsStepper, unitSegment);
         scaleRow.setAlignment(Pos.CENTER_LEFT);
 
         Button addToTimelineBtn = new Button("+ Add to Timeline");
@@ -365,11 +367,11 @@ public class CookShiftModule extends DayPulseModule {
         addToTimelineBtn.setOnAction(e -> {
             if (scaledRecipe != null) {
                 addDishToTimeline(scaledRecipe);
-                inspectorTabs.getSelectionModel().select(timelineTab);
+                inspectorTabs.selectTab("timeline");
             }
         });
 
-        HBox controlsRow = new HBox(8, unitToggleBtn, addToTimelineBtn);
+        HBox controlsRow = new HBox(8, addToTimelineBtn);
         HBox.setHgrow(addToTimelineBtn, Priority.ALWAYS);
 
         heroCard.getChildren().addAll(headRow, scaleRow, controlsRow);
@@ -382,21 +384,21 @@ public class CookShiftModule extends DayPulseModule {
         HBox.setHgrow(card, Priority.ALWAYS);
         card.setMaxWidth(Double.MAX_VALUE);
 
-        inspectorTabs = new TabPane();
-        inspectorTabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
+        inspectorTabs = new AnimatedTabs();
+        inspectorTabs.setAccentTone(ModernSlider.AccentTone.MINT);
         VBox.setVgrow(inspectorTabs, Priority.ALWAYS);
 
-        Tab ingredientsTab = buildIngredientsTab();
-        Tab stepsTab = buildStepsAndConverterTab();
-        Tab nutritionTab = buildNutritionTab();
-        timelineTab = buildTimelineTab();
-
-        inspectorTabs.getTabs().addAll(ingredientsTab, stepsTab, nutritionTab, timelineTab);
+        inspectorTabs.setTabs(List.of(
+                buildIngredientsTab(),
+                buildStepsAndConverterTab(),
+                buildNutritionTab(),
+                buildTimelineTab()
+        ));
         card.getChildren().add(inspectorTabs);
         return card;
     }
 
-    private Tab buildIngredientsTab() {
+    private AnimatedTabs.TabSpec buildIngredientsTab() {
         Label hint = new Label("Click any ingredient to view dietary or pantry substitutions scaled to your servings:");
         hint.getStyleClass().addAll("type-12", "text-muted");
         hint.setWrapText(true);
@@ -404,6 +406,8 @@ public class CookShiftModule extends DayPulseModule {
         ingredientListView = new ListView<>();
         ingredientListView.setPrefHeight(225);
         ingredientListView.setMinHeight(150);
+        ingredientListView.setPlaceholder(StateBanner.placeholder("Select a recipe to inspect scaled ingredients."));
+        SmoothScroll.attachListView(ingredientListView);
         VBox.setVgrow(ingredientListView, Priority.ALWAYS);
         ingredientListView.setCellFactory(lv -> new ListCell<>() {
             @Override
@@ -429,27 +433,24 @@ public class CookShiftModule extends DayPulseModule {
 
         VBox content = new VBox(10, hint, ingredientListView, substitutionBox);
         content.setPadding(new Insets(10, 0, 0, 0));
-        return new Tab("Ingredients & Swaps", content);
+        return new AnimatedTabs.TabSpec("ingredients", "Ingredients & Swaps", content);
     }
 
-    private Tab buildStepsAndConverterTab() {
-        airFryerModeBtn = new ToggleButton("Air Fryer Mode: Off");
-        airFryerModeBtn.getStyleClass().addAll("chip-btn", "type-12");
-        airFryerModeBtn.setMinWidth(Region.USE_PREF_SIZE);
-        airFryerModeBtn.setOnAction(e -> {
-            boolean on = airFryerModeBtn.isSelected();
-            airFryerModeBtn.setText(on ? "Air Fryer Mode: On (-25°F / -20%)" : "Air Fryer Mode: Off");
-            renderSteps();
-        });
+    private AnimatedTabs.TabSpec buildStepsAndConverterTab() {
+        airFryerModeBtn = new ToggleSwitch("Air Fryer Mode (-25°F / -20%)");
+        airFryerModeBtn.setAccentTone(ModernSlider.AccentTone.MINT);
+        airFryerModeBtn.setOnAction(e -> renderSteps());
 
         manualOvenTempField = new TextField("400");
         manualOvenTempField.setPrefWidth(64);
         manualOvenTempField.getStyleClass().add("dp-field");
 
-        manualOvenScaleCombo = new ComboBox<>(FXCollections.observableArrayList("°F", "°C"));
-        manualOvenScaleCombo.getStyleClass().add("dp-combo");
-        manualOvenScaleCombo.setMinWidth(Region.USE_PREF_SIZE);
-        manualOvenScaleCombo.setValue("°F");
+        manualOvenScaleSegment = new SegmentedControl<>(List.of(
+                new SegmentedControl.Segment<>("°F", "°F"),
+                new SegmentedControl.Segment<>("°C", "°C")
+        ));
+        manualOvenScaleSegment.setAccentTone(ModernSlider.AccentTone.CORAL);
+        manualOvenScaleSegment.setSelectedValue("°F");
 
         manualOvenMinField = new TextField("25");
         manualOvenMinField.setPrefWidth(58);
@@ -470,12 +471,14 @@ public class CookShiftModule extends DayPulseModule {
         Label minLbl = new Label("Min:");
         minLbl.setMinWidth(Region.USE_PREF_SIZE);
         FlowPane converterRow = new FlowPane(8, 6, airFryerModeBtn, ovenLbl, manualOvenTempField,
-                manualOvenScaleCombo, minLbl, manualOvenMinField, convertBtn);
+                manualOvenScaleSegment, minLbl, manualOvenMinField, convertBtn);
         converterRow.setAlignment(Pos.CENTER_LEFT);
 
         stepsListView = new ListView<>();
         stepsListView.setPrefHeight(265);
         stepsListView.setMinHeight(175);
+        stepsListView.setPlaceholder(StateBanner.placeholder("No cooking steps loaded."));
+        SmoothScroll.attachListView(stepsListView);
         VBox.setVgrow(stepsListView, Priority.ALWAYS);
         stepsListView.setCellFactory(lv -> new ListCell<>() {
             @Override
@@ -493,10 +496,10 @@ public class CookShiftModule extends DayPulseModule {
 
         VBox content = new VBox(10, converterRow, manualAirFryerResultLabel, stepsListView);
         content.setPadding(new Insets(10, 0, 0, 0));
-        return new Tab("Steps & Air Fryer", content);
+        return new AnimatedTabs.TabSpec("steps", "Steps & Air Fryer", content);
     }
 
-    private Tab buildNutritionTab() {
+    private AnimatedTabs.TabSpec buildNutritionTab() {
         kcalStatLabel = new Label("-- kcal");
         proteinStatLabel = new Label("-- g");
         carbsStatLabel = new Label("-- g");
@@ -518,6 +521,8 @@ public class CookShiftModule extends DayPulseModule {
 
         nutritionBreakdownList = new ListView<>();
         nutritionBreakdownList.setPrefHeight(290);
+        nutritionBreakdownList.setPlaceholder(StateBanner.placeholder("Select a recipe to view nutrition estimates."));
+        SmoothScroll.attachListView(nutritionBreakdownList);
         nutritionBreakdownList.setCellFactory(lv -> new ListCell<>() {
             @Override
             protected void updateItem(NutritionService.IngredientNutrition item, boolean empty) {
@@ -537,11 +542,25 @@ public class CookShiftModule extends DayPulseModule {
 
         VBox content = new VBox(10, macroRow, enrichBtn, nutritionMetaLabel, nutritionBreakdownList);
         content.setPadding(new Insets(10, 0, 0, 0));
-        return new Tab("Nutrition (Est.)", content);
+        return new AnimatedTabs.TabSpec("nutrition", "Nutrition (Est.)", content);
     }
 
-    private Tab buildTimelineTab() {
+    private AnimatedTabs.TabSpec buildTimelineTab() {
         timelineDishChipsPane = new FlowPane(6, 6);
+
+        targetServeTimeCombo = new ModernComboBox<>(FXCollections.observableArrayList(
+                "Start now (countdown)",
+                "Finish in 30 min",
+                "Finish in 45 min",
+                "Finish in 60 min",
+                "Tonight 7:00 PM",
+                "Tonight 7:30 PM",
+                "Tonight 8:00 PM",
+                "Tonight 8:30 PM"
+        ));
+        targetServeTimeCombo.setValue("Start now (countdown)");
+        targetServeTimeCombo.setAccessibleText("Kitchen target serve time");
+        targetServeTimeCombo.setOnAction(e -> refreshTimelineTargetClock());
 
         Button loadDemoBtn = new Button("Load 2-Dish Pair");
         loadDemoBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
@@ -581,7 +600,8 @@ public class CookShiftModule extends DayPulseModule {
         testAdvanceBtn.setMinWidth(Region.USE_PREF_SIZE);
         testAdvanceBtn.setOnAction(e -> advanceTimelineForDemo(60));
 
-        FlowPane controls = new FlowPane(8, 6, timelineStartBtn, resetBtn, testAdvanceBtn, loadDemoBtn, clearTimelineBtn);
+        FlowPane controls = new FlowPane(8, 6,
+                targetServeTimeCombo, timelineStartBtn, resetBtn, testAdvanceBtn, loadDemoBtn, clearTimelineBtn);
         controls.setAlignment(Pos.CENTER_LEFT);
 
         timelineStatusLabel = new Label("Add dishes to align every step to a simultaneous finish.");
@@ -605,6 +625,7 @@ public class CookShiftModule extends DayPulseModule {
         ScrollPane canvasScroll = new ScrollPane(timelineCanvas);
         canvasScroll.setFitToWidth(true);
         canvasScroll.setPrefHeight(220);
+        SmoothScroll.attach(canvasScroll);
         timelineCanvas.widthProperty().bind(canvasScroll.widthProperty().subtract(16));
         timelineCanvas.setOnStepSelected(step -> selectedStepLabel.setText(
                 String.format(Locale.ROOT, "Selected: %s — Step %d (%s, min %d–%d): %s",
@@ -619,7 +640,7 @@ public class CookShiftModule extends DayPulseModule {
                 timelineDishChipsPane, controls, timelineStatusLabel,
                 busyWarningLabel, timelineAlertBanner, canvasScroll, selectedStepLabel);
         content.setPadding(new Insets(10, 0, 0, 0));
-        return new Tab("Kitchen Timeline", content);
+        return new AnimatedTabs.TabSpec("timeline", "Kitchen Timeline", content);
     }
 
     private VBox statTile(String label, Label valueLabel) {
@@ -735,8 +756,8 @@ public class CookShiftModule extends DayPulseModule {
             return;
         }
         this.baseRecipe = recipe;
-        int sliderServings = Math.max(1, Math.min(12, recipe.servings()));
-        servingsSlider.setValue(sliderServings);
+        int sliderServings = Math.max(1, Math.min(24, recipe.servings()));
+        servingsStepper.setValue(sliderServings);
         applyScaling(sliderServings, publishScaledEvent);
         loadThumbnailAsync(recipe);
     }
@@ -746,7 +767,6 @@ public class CookShiftModule extends DayPulseModule {
             return;
         }
         this.scaledRecipe = RecipeScaler.scale(baseRecipe, targetServings, metricUnits);
-        servingsValueLabel.setText(targetServings + (targetServings == 1 ? " serving" : " servings"));
         recipeTitleLabel.setText(scaledRecipe.title());
         recipeCategoryChip.setText(scaledRecipe.category().isBlank() ? "Dish" : scaledRecipe.category());
         recipeAttributionChip.setText(scaledRecipe.attribution());
@@ -819,7 +839,7 @@ public class CookShiftModule extends DayPulseModule {
         try {
             double temp = Double.parseDouble(manualOvenTempField.getText().trim());
             int mins = Integer.parseInt(manualOvenMinField.getText().trim());
-            boolean celsius = "°C".equals(manualOvenScaleCombo.getValue());
+            boolean celsius = "°C".equals(manualOvenScaleSegment.getSelectedValue());
             AirFryerConverter.AirFryerResult res = AirFryerConverter.convert(temp, celsius, mins);
             manualAirFryerResultLabel.setText("Air Fryer: " + res.summaryLine() + "  (" + res.tips().get(0) + ")");
         } catch (NumberFormatException ex) {
@@ -875,7 +895,10 @@ public class CookShiftModule extends DayPulseModule {
     private void refreshTimelinePlan() {
         timelineDishChipsPane.getChildren().clear();
         for (Recipe dish : timelineDishes) {
-            Button removeChip = new Button(dish.title() + " (" + dish.totalMinutes() + "m)  ×");
+            Button removeChip = new Button(dish.title() + " (" + dish.totalMinutes() + "m)");
+            removeChip.setGraphic(SvgIcons.sized(SvgIcons.Icon.CLOSE, 11));
+            removeChip.setContentDisplay(ContentDisplay.RIGHT);
+            removeChip.setGraphicTextGap(5);
             removeChip.getStyleClass().addAll("chip-btn", "chip-mint", "type-12");
             removeChip.setOnAction(e -> {
                 timelineDishes.removeIf(d -> d.id().equals(dish.id()));
@@ -885,8 +908,7 @@ public class CookShiftModule extends DayPulseModule {
         }
         TimelineScheduler.KitchenTimelinePlan plan = TimelineScheduler.buildSynchronizedPlan(timelineDishes);
         timelineRunner.setPlan(plan);
-        timelineStartClock = TimeUtil.nowInZone(
-                context.getClock(), context.getSettings().city().zoneId()).toLocalTime();
+        refreshTimelineTargetClock();
         lastTickSecMark = -1L;
 
         if (plan.busyMoments().isEmpty()) {
@@ -974,6 +996,34 @@ public class CookShiftModule extends DayPulseModule {
         context.getPlayerEngine().duck(0.35, 2200);
         context.getEventBus().publish(new DayPulseEvent.KitchenAlertFired(
                 context.getClock().instant(), alert.dishTitle(), alert.instruction()));
+    }
+
+    private void refreshTimelineTargetClock() {
+        TimelineScheduler.KitchenTimelinePlan plan = timelineRunner.getPlan();
+        LocalTime now = TimeUtil.nowInZone(
+                context.getClock(), context.getSettings().city().zoneId()).toLocalTime();
+        String mode = targetServeTimeCombo != null && targetServeTimeCombo.getValue() != null
+                ? targetServeTimeCombo.getValue()
+                : "Start now (countdown)";
+        int totalMins = Math.max(0, plan.totalDurationMinutes());
+        if ("Finish in 30 min".equals(mode)) {
+            timelineStartClock = now.plusMinutes(Math.max(0, 30 - totalMins));
+        } else if ("Finish in 45 min".equals(mode)) {
+            timelineStartClock = now.plusMinutes(Math.max(0, 45 - totalMins));
+        } else if ("Finish in 60 min".equals(mode)) {
+            timelineStartClock = now.plusMinutes(Math.max(0, 60 - totalMins));
+        } else if ("Tonight 7:00 PM".equals(mode)) {
+            timelineStartClock = LocalTime.of(19, 0).minusMinutes(totalMins);
+        } else if ("Tonight 7:30 PM".equals(mode)) {
+            timelineStartClock = LocalTime.of(19, 30).minusMinutes(totalMins);
+        } else if ("Tonight 8:00 PM".equals(mode)) {
+            timelineStartClock = LocalTime.of(20, 0).minusMinutes(totalMins);
+        } else if ("Tonight 8:30 PM".equals(mode)) {
+            timelineStartClock = LocalTime.of(20, 30).minusMinutes(totalMins);
+        } else {
+            timelineStartClock = now;
+        }
+        updateTimelineUi();
     }
 
     private void updateTimelineUi() {

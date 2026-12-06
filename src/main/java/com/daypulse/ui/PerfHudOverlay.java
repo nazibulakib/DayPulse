@@ -1,5 +1,7 @@
 package com.daypulse.ui;
 
+import com.daypulse.ui.controls.IconButton;
+import com.daypulse.ui.controls.SvgIcons;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -69,10 +71,7 @@ public class PerfHudOverlay extends VBox {
             refreshMetrics();
         });
 
-        Button closeBtn = new Button();
-        closeBtn.setGraphic(Icons.closeIcon());
-        closeBtn.getStyleClass().add("icon-btn");
-        closeBtn.setAccessibleText("Close Performance HUD");
+        IconButton closeBtn = new IconButton(SvgIcons.Icon.CLOSE, "Close Performance HUD", "Close (Ctrl+Shift+F)");
         closeBtn.setOnAction(e -> close());
 
         HBox header = new HBox(8, badge, shortcut, spacer, resetBtn, closeBtn);

@@ -6,7 +6,12 @@ import com.daypulse.core.Settings;
 import com.daypulse.core.TemperatureUnit;
 import com.daypulse.core.ThemePreference;
 import com.daypulse.ui.Chip;
+import com.daypulse.ui.Motion;
 import com.daypulse.ui.MotionTokens;
+import com.daypulse.ui.controls.ModernComboBox;
+import com.daypulse.ui.controls.ModernSlider;
+import com.daypulse.ui.controls.SegmentedControl;
+import com.daypulse.ui.controls.SvgIcons;
 import javafx.animation.FadeTransition;
 import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
@@ -14,9 +19,7 @@ import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
-import javafx.scene.control.RadioButton;
 import javafx.scene.control.TextField;
-import javafx.scene.control.ToggleGroup;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -38,10 +41,16 @@ public class OnboardingOverlay extends StackPane {
 
     private final TextField nameField = new TextField();
     private final TextField cityFilterField = new TextField();
-    private final ComboBox<CityLocation> cityCombo = new ComboBox<>();
-    private final RadioButton celsiusBtn = new RadioButton("Celsius (°C)");
-    private final RadioButton fahrenheitBtn = new RadioButton("Fahrenheit (°F)");
-    private final ComboBox<ThemePreference> themeCombo = new ComboBox<>();
+    private final ComboBox<CityLocation> cityCombo = new ModernComboBox<>();
+    private final SegmentedControl<TemperatureUnit> unitSegment = new SegmentedControl<>(List.of(
+            new SegmentedControl.Segment<>(TemperatureUnit.CELSIUS, "Celsius (°C)"),
+            new SegmentedControl.Segment<>(TemperatureUnit.FAHRENHEIT, "Fahrenheit (°F)")
+    ));
+    private final SegmentedControl<ThemePreference> themeSegment = new SegmentedControl<>(List.of(
+            new SegmentedControl.Segment<>(ThemePreference.AUTO, "Auto", SvgIcons.Icon.SPARKLES),
+            new SegmentedControl.Segment<>(ThemePreference.DARK, "Dark", SvgIcons.Icon.MOON),
+            new SegmentedControl.Segment<>(ThemePreference.LIGHT, "Light", SvgIcons.Icon.SUN)
+    ));
 
     public OnboardingOverlay(AppContext context, Runnable onCompleted) {
         this.context = context;
@@ -64,18 +73,12 @@ public class OnboardingOverlay extends StackPane {
         cityFilterField.clear();
         cityCombo.setItems(FXCollections.observableArrayList(CityLocation.PRESETS));
         cityCombo.setValue(current.city());
-        celsiusBtn.setSelected(current.temperatureUnit() == TemperatureUnit.CELSIUS);
-        fahrenheitBtn.setSelected(current.temperatureUnit() == TemperatureUnit.FAHRENHEIT);
-        themeCombo.setValue(current.themePreference());
+        unitSegment.setSelectedValue(current.temperatureUnit());
+        themeSegment.setSelectedValue(current.themePreference());
 
         setVisible(true);
         setManaged(true);
-        setOpacity(0);
-        FadeTransition fade = new FadeTransition(
-                context.getMotionSettings().isReduceMotion() ? Duration.millis(80) : MotionTokens.BASE,
-                this);
-        fade.setToValue(1.0);
-        fade.play();
+        Motion.pop(this);
     }
 
     private VBox buildCard() {
@@ -101,21 +104,14 @@ public class OnboardingOverlay extends StackPane {
         cityFilterField.textProperty().addListener((obs, o, query) -> filterCities(query));
 
         cityCombo.setMaxWidth(Double.MAX_VALUE);
-        cityCombo.getStyleClass().add("dp-combo");
         cityCombo.setItems(FXCollections.observableArrayList(CityLocation.PRESETS));
         cityCombo.setValue(CityLocation.DHAKA);
 
-        ToggleGroup unitGroup = new ToggleGroup();
-        celsiusBtn.setToggleGroup(unitGroup);
-        fahrenheitBtn.setToggleGroup(unitGroup);
-        celsiusBtn.setSelected(true);
-        HBox unitRow = new HBox(18, celsiusBtn, fahrenheitBtn);
-        unitRow.setAlignment(Pos.CENTER_LEFT);
+        unitSegment.setAccentTone(ModernSlider.AccentTone.AMBER);
+        unitSegment.setSelectedValue(TemperatureUnit.CELSIUS);
 
-        themeCombo.setMaxWidth(Double.MAX_VALUE);
-        themeCombo.getStyleClass().add("dp-combo");
-        themeCombo.setItems(FXCollections.observableArrayList(ThemePreference.values()));
-        themeCombo.setValue(ThemePreference.AUTO);
+        themeSegment.setAccentTone(ModernSlider.AccentTone.BLUE);
+        themeSegment.setSelectedValue(ThemePreference.AUTO);
 
         Button startBtn = new Button("Enter DayPulse");
         startBtn.getStyleClass().add("dp-primary-btn");
@@ -133,8 +129,8 @@ public class OnboardingOverlay extends StackPane {
                 subtitle,
                 fieldBlock("Name", nameField),
                 fieldBlock("Home City", new VBox(8, cityFilterField, cityCombo)),
-                fieldBlock("Temperature Units", unitRow),
-                fieldBlock("Theme", themeCombo),
+                fieldBlock("Temperature Units", unitSegment),
+                fieldBlock("Theme", themeSegment),
                 actions
         );
         return card;
@@ -162,8 +158,10 @@ public class OnboardingOverlay extends StackPane {
     private void finishOnboarding() {
         Settings current = context.getSettings();
         CityLocation chosenCity = cityCombo.getValue() != null ? cityCombo.getValue() : CityLocation.DHAKA;
-        TemperatureUnit chosenUnit = fahrenheitBtn.isSelected() ? TemperatureUnit.FAHRENHEIT : TemperatureUnit.CELSIUS;
-        ThemePreference chosenTheme = themeCombo.getValue() != null ? themeCombo.getValue() : ThemePreference.AUTO;
+        TemperatureUnit chosenUnit = unitSegment.getSelectedValue() != null
+                ? unitSegment.getSelectedValue() : TemperatureUnit.CELSIUS;
+        ThemePreference chosenTheme = themeSegment.getSelectedValue() != null
+                ? themeSegment.getSelectedValue() : ThemePreference.AUTO;
 
         Settings updated = new Settings(
                 nameField.getText(),

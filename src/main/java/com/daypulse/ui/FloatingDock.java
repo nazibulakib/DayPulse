@@ -1,6 +1,7 @@
 package com.daypulse.ui;
 
 import com.daypulse.core.DayPulseModule;
+import com.daypulse.ui.controls.SvgIcons;
 import javafx.animation.KeyFrame;
 import javafx.animation.KeyValue;
 import javafx.animation.Timeline;
@@ -74,7 +75,7 @@ public class FloatingDock extends StackPane {
         digestButton = new DockButton(
                 "Daily Digest",
                 "Daily Digest (Ctrl+D)",
-                Icons.digestBrief(),
+                SvgIcons.sized(SvgIcons.Icon.BOOK_OPEN, 20),
                 reduceMotion);
         digestButton.setOnAction(e -> onToggleDigest.run());
         digestButton.setOnMouseEntered(e -> updateMagnification(digestIndex));

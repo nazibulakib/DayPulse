@@ -1,5 +1,6 @@
 package com.daypulse.ui;
 
+import com.daypulse.ui.controls.ModernTooltip;
 import javafx.animation.KeyFrame;
 import javafx.animation.KeyValue;
 import javafx.animation.Timeline;
@@ -32,8 +33,7 @@ public class DockButton extends Button {
         iconHolder.getChildren().add(icon);
         setGraphic(iconHolder);
 
-        Tooltip tooltip = new Tooltip(tooltipText);
-        tooltip.setShowDelay(Duration.millis(180));
+        Tooltip tooltip = ModernTooltip.create(tooltipText);
         setTooltip(tooltip);
 
         MotionTokens.installPressScale(this, reduceMotion);

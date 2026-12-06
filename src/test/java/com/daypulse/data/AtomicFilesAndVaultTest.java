@@ -62,6 +62,14 @@ class AtomicFilesAndVaultTest {
         assertEquals(130, loaded.textScalePercent());
         assertTrue(loaded.reduceMotion());
         assertTrue(loaded.onboardingCompleted());
+        assertEquals(18.0, loaded.comfortMinC());
+        assertEquals(27.0, loaded.comfortMaxC());
+
+        Settings withComfort = custom.withComfortRange(2.0, 2.5);
+        vault.saveSettings(withComfort);
+        Settings sanitizedComfort = vault.loadSettings();
+        assertEquals(5.0, sanitizedComfort.comfortMinC());
+        assertEquals(7.0, sanitizedComfort.comfortMaxC());
     }
 
     @Test

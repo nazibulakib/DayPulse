@@ -16,6 +16,12 @@ import com.daypulse.ui.Icons;
 import com.daypulse.ui.MotionTokens;
 import com.daypulse.ui.Skeleton;
 import com.daypulse.ui.StripChart;
+import com.daypulse.ui.controls.ModernSlider;
+import com.daypulse.ui.controls.ModernTooltip;
+import com.daypulse.ui.controls.SmoothScroll;
+import com.daypulse.ui.controls.StateBanner;
+import com.daypulse.ui.controls.SvgIcons;
+import com.daypulse.weather.CommuteAdvisor;
 import com.daypulse.util.NetworkUnavailableException;
 import com.daypulse.util.ParseFailedException;
 import com.daypulse.util.TimeUtil;
@@ -72,6 +78,7 @@ public class MorningPulseModule extends DayPulseModule {
     private VBox contentColumn;
     private VBox loadingBox;
     private VBox errorBox;
+    private StateBanner errorBanner;
     private Label errorMessageLabel;
 
     private TextField citySearchField;
@@ -123,7 +130,7 @@ public class MorningPulseModule extends DayPulseModule {
 
     @Override
     public Node createIcon() {
-        return Icons.sunPulse();
+        return SvgIcons.sized(SvgIcons.Icon.SUN, 20);
     }
 
     @Override
@@ -237,6 +244,15 @@ public class MorningPulseModule extends DayPulseModule {
                     ? err.getMessage()
                     : "Unable to load weather right now. Check your connection and try again.";
             errorMessageLabel.setText(friendly);
+            if (errorBanner != null) {
+                errorBanner.configure(
+                        StateBanner.Kind.ERROR,
+                        "Weather currently unavailable",
+                        friendly,
+                        "Try Again",
+                        this::refresh,
+                        ModernSlider.AccentTone.AMBER);
+            }
             showState(State.ERROR);
         });
 
@@ -350,7 +366,10 @@ public class MorningPulseModule extends DayPulseModule {
         sunTimesLabel.getStyleClass().addAll("type-12", "text-muted");
         metricsRow.getChildren().addAll(pm25Label, uvLabel, sunTimesLabel);
 
-        moodChip = new Button("Soundtrack mood: Acoustic / Upbeat  ▶");
+        moodChip = new Button("Soundtrack mood: Acoustic / Upbeat");
+        moodChip.setGraphic(SvgIcons.sized(SvgIcons.Icon.PLAY, 12));
+        moodChip.setGraphicTextGap(6);
+        moodChip.setTooltip(ModernTooltip.create("Open SoundPulse tuned to this weather mood"));
         moodChip.setMinWidth(Region.USE_PREF_SIZE);
         moodChip.getStyleClass().addAll("chip-btn", "chip-rose", "type-12");
         moodChip.setStyle("-fx-background-color: -dp-rose-soft; -fx-border-color: transparent; -fx-text-fill: -dp-accent-rose;");
@@ -425,8 +444,15 @@ public class MorningPulseModule extends DayPulseModule {
 
     private VBox buildLoadingView() {
         Card card = new Card(14);
+        StateBanner loadingBanner = new StateBanner(
+                StateBanner.Kind.LOADING,
+                "Fetching live forecast & air quality",
+                "Connecting to Open-Meteo...",
+                null,
+                null,
+                ModernSlider.AccentTone.AMBER);
         card.getChildren().addAll(
-                new Label("Fetching live forecast & air quality..."),
+                loadingBanner,
                 new Skeleton(280, 36),
                 new Skeleton(520, 14),
                 new Skeleton(440, 14),
@@ -436,15 +462,15 @@ public class MorningPulseModule extends DayPulseModule {
 
     private VBox buildErrorView() {
         Card card = new Card(14);
-        Label heading = new Label("Weather currently unavailable");
-        heading.getStyleClass().addAll("font-serif", "type-20");
-        errorMessageLabel = new Label();
-        errorMessageLabel.getStyleClass().addAll("type-14", "text-muted");
-        errorMessageLabel.setWrapText(true);
-        Button retry = new Button("Try Again");
-        retry.getStyleClass().add("dp-primary-btn");
-        retry.setOnAction(e -> refresh());
-        card.getChildren().addAll(heading, errorMessageLabel, retry);
+        errorMessageLabel = new Label("Unable to load weather right now.");
+        errorBanner = new StateBanner(
+                StateBanner.Kind.ERROR,
+                "Weather currently unavailable",
+                "Unable to load weather right now.",
+                "Try Again",
+                this::refresh,
+                ModernSlider.AccentTone.AMBER);
+        card.getChildren().add(errorBanner);
         return new VBox(card);
     }
 
@@ -455,6 +481,7 @@ public class MorningPulseModule extends DayPulseModule {
         list.setVisible(false);
         list.setManaged(false);
         list.getStyleClass().add("glass-pane");
+        SmoothScroll.attachListView(list);
         list.setCellFactory(lv -> new ListCell<>() {
             @Override
             protected void updateItem(CityLocation item, boolean empty) {
@@ -592,9 +619,12 @@ public class MorningPulseModule extends DayPulseModule {
         updatedLabel.setText("Last updated " + TimeUtil.formatRelativeAge(effective.fetchedAt(), context.getClock().instant()));
 
         currentMood = context.getMoodMapper().mapMood(effective.currentCondition(), sky.phase());
-        moodChip.setText("Soundtrack mood: " + currentMood.displayLabel() + "  ▶  (" + currentMood.reason() + ")");
+        moodChip.setText("Soundtrack mood: " + currentMood.displayLabel() + " (" + currentMood.reason() + ")");
 
-        latestAdvice = context.getCommuteAdvisor().advise(effective, unit);
+        latestAdvice = new CommuteAdvisor(
+                settings.comfortMinC(),
+                settings.comfortMaxC(),
+                CommuteAdvisor.DEFAULT_UV_THRESHOLD).advise(effective, unit);
         renderAdvice(latestAdvice);
 
         stripChart.setData(

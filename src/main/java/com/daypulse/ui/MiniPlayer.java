@@ -4,14 +4,15 @@ import com.daypulse.sound.ArtColorExtractor;
 import com.daypulse.sound.PlayerEngine;
 import com.daypulse.sound.PlayerState;
 import com.daypulse.sound.Station;
+import com.daypulse.ui.controls.IconButton;
+import com.daypulse.ui.controls.ModernSlider;
+import com.daypulse.ui.controls.SvgIcons;
 import javafx.animation.Animation;
 import javafx.animation.FadeTransition;
 import javafx.animation.TranslateTransition;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.scene.control.Slider;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.KeyCode;
@@ -36,13 +37,13 @@ public class MiniPlayer extends VBox {
 
     private final StackPane artBadge = new StackPane();
     private final ImageView artImageView = new ImageView();
-    private final javafx.scene.Node fallbackIcon = Icons.soundBars();
+    private final javafx.scene.Node fallbackIcon = SvgIcons.sized(SvgIcons.Icon.RADIO, 16);
     private final Label titleLabel = new Label("Radio Idle");
     private final Label liveTextLabel = new Label("LIVE");
     private final Circle liveDot = new Circle(4.0, Color.web("#FF7A7A"));
     private final HBox liveBadge = new HBox(5);
-    private final Button playPauseBtn = new Button();
-    private final Slider volumeSlider = new Slider(0.0, 1.0, 0.75);
+    private final IconButton playPauseBtn = new IconButton(SvgIcons.Icon.PLAY, "Mini-player Play or Pause", "Play / Pause (Space)");
+    private final ModernSlider volumeSlider = new ModernSlider(0.0, 1.0, 0.75);
 
     private FadeTransition livePulse;
     private boolean visibleState = false;
@@ -96,8 +97,10 @@ public class MiniPlayer extends VBox {
         VBox textCol = new VBox(3, titleLabel, liveBadge);
         HBox.setHgrow(textCol, Priority.ALWAYS);
 
-        volumeSlider.setPrefWidth(78);
-        volumeSlider.setMinWidth(70);
+        volumeSlider.setPrefWidth(92);
+        volumeSlider.setMinWidth(76);
+        volumeSlider.setAccentTone(ModernSlider.AccentTone.ROSE);
+        volumeSlider.setValueFormatter(v -> Math.round(v * 100.0) + "%");
         volumeSlider.setAccessibleText("Mini-player radio volume");
         volumeSlider.setValue(engine.getVolume());
         volumeSlider.valueProperty().addListener((o, ov, nv) -> {
@@ -106,14 +109,10 @@ public class MiniPlayer extends VBox {
             }
         });
 
-        playPauseBtn.getStyleClass().add("icon-btn");
-        playPauseBtn.setAccessibleText("Mini-player Play or Pause");
-        playPauseBtn.setGraphic(Icons.playIcon());
         playPauseBtn.setOnAction(e -> {
             e.consume();
             engine.togglePlayPause();
         });
-        MotionTokens.installPressScale(playPauseBtn, reduceMotion);
 
         HBox row = new HBox(10, artBadge, textCol, volumeSlider, playPauseBtn);
         row.setAlignment(Pos.CENTER_LEFT);
@@ -162,7 +161,7 @@ public class MiniPlayer extends VBox {
         }
 
         boolean active = state == PlayerState.PLAYING || state == PlayerState.BUFFERING || state == PlayerState.LOADING;
-        playPauseBtn.setGraphic(active ? Icons.pauseIcon() : Icons.playIcon());
+        playPauseBtn.setIcon(active ? SvgIcons.Icon.PAUSE : SvgIcons.Icon.PLAY, 15);
 
         updateLiveBadge(state, reduceMotion || !shouldShow);
 

@@ -16,7 +16,43 @@ public record Settings(
         int textScalePercent,
         boolean reduceMotion,
         boolean alertSoundEnabled,
-        boolean onboardingCompleted) {
+        boolean onboardingCompleted,
+        double comfortMinC,
+        double comfortMaxC) {
+
+    public static final double DEFAULT_COMFORT_MIN_C = 18.0;
+    public static final double DEFAULT_COMFORT_MAX_C = 27.0;
+
+    /**
+     * Backwards-compatible 11-argument constructor preserving existing callers and fixtures.
+     */
+    public Settings(
+            String userName,
+            CityLocation city,
+            TemperatureUnit temperatureUnit,
+            TimeFormat timeFormat,
+            ThemePreference themePreference,
+            LocalTime bedtime,
+            double caffeineHalfLifeHours,
+            int textScalePercent,
+            boolean reduceMotion,
+            boolean alertSoundEnabled,
+            boolean onboardingCompleted) {
+        this(
+                userName,
+                city,
+                temperatureUnit,
+                timeFormat,
+                themePreference,
+                bedtime,
+                caffeineHalfLifeHours,
+                textScalePercent,
+                reduceMotion,
+                alertSoundEnabled,
+                onboardingCompleted,
+                DEFAULT_COMFORT_MIN_C,
+                DEFAULT_COMFORT_MAX_C);
+    }
 
     public static Settings defaults() {
         return new Settings(
@@ -30,7 +66,9 @@ public record Settings(
                 100,
                 false,
                 true,
-                false);
+                false,
+                DEFAULT_COMFORT_MIN_C,
+                DEFAULT_COMFORT_MAX_C);
     }
 
     /**
@@ -52,6 +90,18 @@ public record Settings(
                 ? 100
                 : Math.max(90, Math.min(130, textScalePercent));
 
+        double rawMin = comfortMinC;
+        double rawMax = comfortMaxC;
+        double safeMinC;
+        double safeMaxC;
+        if (Math.abs(rawMin) < 1e-6 && Math.abs(rawMax) < 1e-6) {
+            safeMinC = DEFAULT_COMFORT_MIN_C;
+            safeMaxC = DEFAULT_COMFORT_MAX_C;
+        } else {
+            safeMinC = Math.max(5.0, Math.min(35.0, rawMin));
+            safeMaxC = Math.max(safeMinC + 2.0, Math.min(40.0, rawMax));
+        }
+
         return new Settings(
                 safeName,
                 safeCity,
@@ -63,36 +113,50 @@ public record Settings(
                 safeScale,
                 reduceMotion,
                 alertSoundEnabled,
-                onboardingCompleted);
+                onboardingCompleted,
+                safeMinC,
+                safeMaxC);
     }
 
     public Settings withUserName(String value) {
         return new Settings(value, city, temperatureUnit, timeFormat, themePreference, bedtime,
-                caffeineHalfLifeHours, textScalePercent, reduceMotion, alertSoundEnabled, onboardingCompleted)
-                .sanitized();
+                caffeineHalfLifeHours, textScalePercent, reduceMotion, alertSoundEnabled, onboardingCompleted,
+                comfortMinC, comfortMaxC).sanitized();
     }
 
     public Settings withCity(CityLocation value) {
         return new Settings(userName, value, temperatureUnit, timeFormat, themePreference, bedtime,
-                caffeineHalfLifeHours, textScalePercent, reduceMotion, alertSoundEnabled, onboardingCompleted)
-                .sanitized();
+                caffeineHalfLifeHours, textScalePercent, reduceMotion, alertSoundEnabled, onboardingCompleted,
+                comfortMinC, comfortMaxC).sanitized();
     }
 
     public Settings withThemePreference(ThemePreference value) {
         return new Settings(userName, city, temperatureUnit, timeFormat, value, bedtime,
-                caffeineHalfLifeHours, textScalePercent, reduceMotion, alertSoundEnabled, onboardingCompleted)
-                .sanitized();
+                caffeineHalfLifeHours, textScalePercent, reduceMotion, alertSoundEnabled, onboardingCompleted,
+                comfortMinC, comfortMaxC).sanitized();
     }
 
     public Settings withReduceMotion(boolean value) {
         return new Settings(userName, city, temperatureUnit, timeFormat, themePreference, bedtime,
-                caffeineHalfLifeHours, textScalePercent, value, alertSoundEnabled, onboardingCompleted)
-                .sanitized();
+                caffeineHalfLifeHours, textScalePercent, value, alertSoundEnabled, onboardingCompleted,
+                comfortMinC, comfortMaxC).sanitized();
     }
 
     public Settings withOnboardingCompleted(boolean value) {
         return new Settings(userName, city, temperatureUnit, timeFormat, themePreference, bedtime,
-                caffeineHalfLifeHours, textScalePercent, reduceMotion, alertSoundEnabled, value)
-                .sanitized();
+                caffeineHalfLifeHours, textScalePercent, reduceMotion, alertSoundEnabled, value,
+                comfortMinC, comfortMaxC).sanitized();
+    }
+
+    public Settings withCaffeineHalfLifeHours(double value) {
+        return new Settings(userName, city, temperatureUnit, timeFormat, themePreference, bedtime,
+                value, textScalePercent, reduceMotion, alertSoundEnabled, onboardingCompleted,
+                comfortMinC, comfortMaxC).sanitized();
+    }
+
+    public Settings withComfortRange(double minCelsius, double maxCelsius) {
+        return new Settings(userName, city, temperatureUnit, timeFormat, themePreference, bedtime,
+                caffeineHalfLifeHours, textScalePercent, reduceMotion, alertSoundEnabled, onboardingCompleted,
+                minCelsius, maxCelsius).sanitized();
     }
 }

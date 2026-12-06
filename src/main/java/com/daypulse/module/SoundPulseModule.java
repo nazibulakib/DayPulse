@@ -23,11 +23,21 @@ import com.daypulse.ui.Card;
 import com.daypulse.ui.Chip;
 import com.daypulse.ui.CircularVisualizer;
 import com.daypulse.ui.FrameClock;
-import com.daypulse.ui.Icons;
 import com.daypulse.ui.MotionTokens;
 import com.daypulse.ui.TuningDialCanvas;
 import com.daypulse.ui.Visualizer;
 import com.daypulse.ui.WaveVisualizer;
+import com.daypulse.ui.controls.AnimatedTabs;
+import com.daypulse.ui.controls.IconButton;
+import com.daypulse.ui.controls.ModernComboBox;
+import com.daypulse.ui.controls.ModernSlider;
+import com.daypulse.ui.controls.ModernTooltip;
+import com.daypulse.ui.controls.ProgressRing;
+import com.daypulse.ui.controls.SegmentedControl;
+import com.daypulse.ui.controls.SmoothScroll;
+import com.daypulse.ui.controls.StateBanner;
+import com.daypulse.ui.controls.SvgIcons;
+import com.daypulse.ui.controls.ToggleSwitch;
 import com.daypulse.util.TimeUtil;
 import com.daypulse.util.VaultException;
 import com.daypulse.weather.SkyState;
@@ -46,17 +56,12 @@ import javafx.scene.Node;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Button;
-import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
-import javafx.scene.control.ProgressIndicator;
-import javafx.scene.control.Slider;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextInputControl;
-import javafx.scene.control.ToggleButton;
-import javafx.scene.control.Tooltip;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.KeyCode;
@@ -132,33 +137,31 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
     private Label stationMetaLabel;
     private Label streamSongLabel;
     private Chip sourceChip;
-    private Button favBtn;
+    private IconButton favBtn;
     private Button cityMoodBtn;
-    private ProgressIndicator bufferingSpinner;
+    private ProgressRing bufferingSpinner;
     private Button retryBtn;
     private Button similarStationBtn;
     private Label statusMessageLabel;
 
     private Button playPauseBtn;
     private ComboBox<String> sleepCombo;
-    private Slider volumeSlider;
-    private Button muteBtn;
+    private ModernSlider volumeSlider;
+    private IconButton muteBtn;
 
     private VBox eqPanel;
-    private CheckBox eqEnabledCheck;
+    private ToggleSwitch eqEnabledCheck;
     private ComboBox<EqPreset> eqPresetCombo;
-    private final List<Slider> eqSliders = new ArrayList<>();
+    private final List<ModernSlider> eqSliders = new ArrayList<>();
     private boolean updatingEqUi = false;
 
     private FlowPane presetsBar;
-    private final List<Button> directoryNavButtons = new ArrayList<>();
-    private final Map<String, Node> directoryViews = new java.util.LinkedHashMap<>();
-    private StackPane directoryContentPane;
+    private AnimatedTabs directoryTabs;
     private String activeDirectoryKey = "forYou";
     private Button refreshDirectoryBtn;
 
     private ComboBox<StationSort> sortCombo;
-    private CheckBox httpsOnlyCheck;
+    private ToggleSwitch httpsOnlyCheck;
     private ComboBox<String> minBitrateCombo;
     private Label directoryStatusLabel;
 
@@ -211,7 +214,7 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
 
     @Override
     public Node createIcon() {
-        return Icons.soundBars();
+        return SvgIcons.sized(SvgIcons.Icon.RADIO, 20);
     }
 
     @Override
@@ -374,9 +377,9 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
             btn.setDisable(s == null || offline);
             if (offline && s != null) {
                 btn.setOpacity(0.55);
-                btn.setTooltip(new Tooltip(s.name() + " (Offline — reconnect to stream)"));
+                btn.setTooltip(ModernTooltip.create(s.name() + " (Offline — reconnect to stream)"));
             } else if (s != null) {
-                btn.setTooltip(new Tooltip("Key " + slot + " — Tune " + s.name()));
+                btn.setTooltip(ModernTooltip.create("Key " + slot + " — Tune " + s.name()));
             }
             btn.setAccessibleText(s != null ? "Preset " + slot + ": " + s.name() : "Preset slot " + slot + " empty");
             if (s != null) {
@@ -395,39 +398,46 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         FlowPane topBar = new FlowPane(6, 6);
         topBar.setAlignment(Pos.CENTER_LEFT);
 
-        Button visBtn = new Button("Vis: Circular");
-        visBtn.setMinWidth(Region.USE_PREF_SIZE);
-        visBtn.setAccessibleText("Switch audio visualizer style");
-        visBtn.getStyleClass().addAll("chip-btn", "type-12");
-        visBtn.setOnAction(e -> {
-            activeVisualizerIndex = (activeVisualizerIndex + 1) % visualizers.size();
-            visBtn.setText("Vis: " + visualizers.get(activeVisualizerIndex).getName());
-            drawVisualizerFrame();
+        SegmentedControl<Integer> visControl = new SegmentedControl<>(List.of(
+                new SegmentedControl.Segment<>(0, "Circular"),
+                new SegmentedControl.Segment<>(1, "Bars"),
+                new SegmentedControl.Segment<>(2, "Wave")
+        ));
+        visControl.setAccentTone(ModernSlider.AccentTone.ROSE);
+        visControl.selectIndex(activeVisualizerIndex);
+        visControl.selectedValueProperty().addListener((o, ov, nv) -> {
+            if (nv != null) {
+                activeVisualizerIndex = nv;
+                drawVisualizerFrame();
+            }
         });
 
         cityMoodBtn = new Button("Mood: Chill");
         cityMoodBtn.setMinWidth(Region.USE_PREF_SIZE);
         cityMoodBtn.setAccessibleText("Tune city weather mood station");
         cityMoodBtn.getStyleClass().addAll("chip-btn", "chip-amber", "type-12");
-        cityMoodBtn.setTooltip(new Tooltip("Tune top-rated working station for current city weather"));
+        cityMoodBtn.setTooltip(ModernTooltip.create("Tune top-rated working station for current city weather"));
         cityMoodBtn.setOnAction(e -> {
             if (latestCityMood != null) {
                 tuneMoodStation(latestCityMood);
             }
         });
 
-        Button eqToggleBtn = new Button("10-Band EQ");
+        Button eqToggleBtn = new Button("EQ");
+        eqToggleBtn.setGraphic(SvgIcons.sized(SvgIcons.Icon.SLIDERS, 13));
+        eqToggleBtn.setGraphicTextGap(5);
         eqToggleBtn.setMinWidth(Region.USE_PREF_SIZE);
-        eqToggleBtn.setAccessibleText("Toggle 10-band graphic equalizer");
+        eqToggleBtn.setAccessibleText("Toggle graphic equalizer");
         eqToggleBtn.getStyleClass().addAll("chip-btn", "type-12");
+        eqToggleBtn.setTooltip(ModernTooltip.create("Toggle 5-Band Equalizer"));
         eqToggleBtn.setOnAction(e -> {
             boolean next = !eqPanel.isVisible();
             eqPanel.setVisible(next);
             eqPanel.setManaged(next);
         });
-        topBar.getChildren().addAll(visBtn, eqToggleBtn, cityMoodBtn);
+        topBar.getChildren().addAll(visControl, eqToggleBtn, cityMoodBtn);
 
-        artFallbackIcon = Icons.soundBars();
+        artFallbackIcon = SvgIcons.sized(SvgIcons.Icon.RADIO, 28);
         artImageView = new ImageView();
         artImageView.setFitWidth(104);
         artImageView.setFitHeight(104);
@@ -505,16 +515,14 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
 
         sourceChip = new Chip("Idle", "chip-rose", null);
         sourceChip.setMinWidth(Region.USE_PREF_SIZE);
-        favBtn = new Button();
-        favBtn.getStyleClass().add("icon-btn");
+        favBtn = new IconButton(SvgIcons.Icon.HEART, "Favorite Station", "Add/Remove Favorite");
         favBtn.setMinWidth(Region.USE_PREF_SIZE);
-        favBtn.setAccessibleText("Favorite Station");
-        favBtn.setGraphic(Icons.heartIcon(false));
-        favBtn.setTooltip(new Tooltip("Add/Remove Favorite"));
         favBtn.setOnAction(e -> toggleFavoriteCurrent());
 
-        bufferingSpinner = new ProgressIndicator();
-        bufferingSpinner.setMaxSize(18, 18);
+        bufferingSpinner = new ProgressRing(20);
+        bufferingSpinner.setStrokeWidth(2.4);
+        bufferingSpinner.setAccentTone(ModernSlider.AccentTone.ROSE);
+        bufferingSpinner.setProgress(-1);
         bufferingSpinner.setVisible(false);
         bufferingSpinner.setManaged(false);
 
@@ -546,29 +554,27 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         playPauseBtn.getStyleClass().add("dp-primary-btn");
         playPauseBtn.setMinWidth(Region.USE_PREF_SIZE);
         playPauseBtn.setAccessibleText("Play or Pause Radio");
-        playPauseBtn.setGraphic(Icons.playIcon());
+        playPauseBtn.setGraphic(SvgIcons.sized(SvgIcons.Icon.PLAY, 16));
         playPauseBtn.setOnAction(e -> engine.togglePlayPause());
         MotionTokens.installPressScale(playPauseBtn, () -> context.getMotionSettings().isReduceMotion());
 
-        muteBtn = new Button();
-        muteBtn.getStyleClass().add("icon-btn");
-        muteBtn.setMinWidth(Region.USE_PREF_SIZE);
-        muteBtn.setAccessibleText("Mute");
-        muteBtn.setGraphic(Icons.volumeIcon(engine.isMuted()));
+        muteBtn = new IconButton(SvgIcons.Icon.VOLUME, "Mute", "Mute / Unmute (M)");
+        muteBtn.setIcon(engine.isMuted() ? SvgIcons.Icon.VOLUME_MUTE : SvgIcons.Icon.VOLUME, 15);
         muteBtn.setOnAction(e -> {
             engine.toggleMute();
-            muteBtn.setGraphic(Icons.volumeIcon(engine.isMuted()));
+            muteBtn.setIcon(engine.isMuted() ? SvgIcons.Icon.VOLUME_MUTE : SvgIcons.Icon.VOLUME, 15);
         });
 
-        volumeSlider = new Slider(0, 1, engine.getVolume());
+        volumeSlider = new ModernSlider(0, 1, engine.getVolume());
+        volumeSlider.setAccentTone(ModernSlider.AccentTone.ROSE);
+        volumeSlider.setValueFormatter(v -> Math.round(v * 100.0) + "%");
         volumeSlider.setAccessibleText("Radio volume");
-        volumeSlider.setPrefWidth(100);
-        volumeSlider.setMinWidth(70);
+        volumeSlider.setPrefWidth(108);
+        volumeSlider.setMinWidth(82);
         volumeSlider.valueProperty().addListener((o, ov, nv) -> engine.setVolume(nv.doubleValue()));
 
-        sleepCombo = new ComboBox<>(FXCollections.observableArrayList(
+        sleepCombo = new ModernComboBox<>(FXCollections.observableArrayList(
                 "Sleep: Off", "Sleep: 15m", "Sleep: 30m", "Sleep: 45m", "Sleep: 60m"));
-        sleepCombo.getStyleClass().add("dp-combo");
         sleepCombo.setMinWidth(Region.USE_PREF_SIZE);
         sleepCombo.setAccessibleText("Radio sleep timer");
         sleepCombo.setValue("Sleep: Off");
@@ -598,13 +604,12 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         VBox box = new VBox(8);
         box.getStyleClass().add("glass-card-subtle");
 
-        eqEnabledCheck = new CheckBox("EQ On");
-        eqEnabledCheck.getStyleClass().add("dp-check");
+        eqEnabledCheck = new ToggleSwitch("EQ On");
+        eqEnabledCheck.setAccentTone(ModernSlider.AccentTone.ROSE);
         eqEnabledCheck.setSelected(engine.getEqualizer().isEnabled());
         eqEnabledCheck.setOnAction(e -> engine.setEqualizerEnabled(eqEnabledCheck.isSelected()));
 
-        eqPresetCombo = new ComboBox<>(FXCollections.observableArrayList(EqPreset.values()));
-        eqPresetCombo.getStyleClass().add("dp-combo");
+        eqPresetCombo = new ModernComboBox<>(FXCollections.observableArrayList(EqPreset.values()));
         eqPresetCombo.setValue(engine.getEqualizer().getPreset());
         eqPresetCombo.setOnAction(e -> {
             if (!updatingEqUi && eqPresetCombo.getValue() != EqPreset.CUSTOM) {
@@ -616,15 +621,22 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         HBox eqTop = new HBox(10, eqEnabledCheck, eqPresetCombo);
         eqTop.setAlignment(Pos.CENTER_LEFT);
 
-        HBox bandsRow = new HBox(6);
+        HBox bandsRow = new HBox(4);
+        bandsRow.setPadding(new Insets(4, 2, 2, 16));
         bandsRow.setAlignment(Pos.CENTER);
         eqSliders.clear();
         double[] gains = engine.getEqualizer().getBandGains();
         for (int i = 0; i < Equalizer.BAND_COUNT; i++) {
             int idx = i;
-            Slider s = new Slider(Equalizer.MIN_GAIN_DB, Equalizer.MAX_GAIN_DB, gains[i]);
+            ModernSlider s = new ModernSlider(Equalizer.MIN_GAIN_DB, Equalizer.MAX_GAIN_DB, gains[i]);
             s.setOrientation(Orientation.VERTICAL);
-            s.setPrefHeight(78);
+            s.setEqCenterZero(true);
+            s.setAccentTone(ModernSlider.AccentTone.ROSE);
+            s.setMajorTickUnit(6.0);
+            s.setShowTickMarks(true);
+            s.setShowTickLabels(i == 0);
+            s.setValueSuffix(" dB");
+            s.setPrefHeight(112);
             s.setAccessibleText("Equalizer band " + Equalizer.BAND_LABELS[i] + " Hz");
             s.valueProperty().addListener((o, ov, nv) -> {
                 if (!updatingEqUi) {
@@ -651,29 +663,29 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         card.setMinWidth(420);
         card.setMaxWidth(Double.MAX_VALUE);
 
-        sortCombo = new ComboBox<>(FXCollections.observableArrayList(StationSort.values()));
-        sortCombo.getStyleClass().add("dp-combo");
+        sortCombo = new ModernComboBox<>(FXCollections.observableArrayList(StationSort.values()));
         sortCombo.setMinWidth(Region.USE_PREF_SIZE);
         sortCombo.setAccessibleText("Sort radio stations");
         sortCombo.setValue(StationSort.VOTES);
         sortCombo.setOnAction(e -> refreshActiveDirectoryTab());
 
-        httpsOnlyCheck = new CheckBox("HTTPS only");
-        httpsOnlyCheck.getStyleClass().addAll("dp-check", "type-12");
+        httpsOnlyCheck = new ToggleSwitch("HTTPS only");
+        httpsOnlyCheck.setAccentTone(ModernSlider.AccentTone.MINT);
         httpsOnlyCheck.setMinWidth(Region.USE_PREF_SIZE);
         httpsOnlyCheck.setSelected(true);
         httpsOnlyCheck.setAccessibleText("Prefer HTTPS radio streams only");
         httpsOnlyCheck.setOnAction(e -> refreshActiveDirectoryTab());
 
-        minBitrateCombo = new ComboBox<>(FXCollections.observableArrayList(
+        minBitrateCombo = new ModernComboBox<>(FXCollections.observableArrayList(
                 "Any kbps", "64+ kbps", "128+ kbps", "192+ kbps"));
-        minBitrateCombo.getStyleClass().add("dp-combo");
         minBitrateCombo.setMinWidth(Region.USE_PREF_SIZE);
         minBitrateCombo.setAccessibleText("Minimum bitrate filter");
         minBitrateCombo.setValue("Any kbps");
         minBitrateCombo.setOnAction(e -> refreshActiveDirectoryTab());
 
         refreshDirectoryBtn = new Button("Refresh");
+        refreshDirectoryBtn.setGraphic(SvgIcons.sized(SvgIcons.Icon.REFRESH, 13));
+        refreshDirectoryBtn.setGraphicTextGap(5);
         refreshDirectoryBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
         refreshDirectoryBtn.setMinWidth(Region.USE_PREF_SIZE);
         refreshDirectoryBtn.setOnAction(e -> refreshActiveDirectoryTab());
@@ -692,65 +704,38 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         countriesListView = createStationListView("Choose a country above...");
         languagesListView = createStationListView("Choose a language above...");
         searchListView = createStationListView("Enter keywords to search global stations...");
-        favoritesListView = createStationListView("No favorite stations yet — click ♥ on any station card.");
+        favoritesListView = createStationListView("No favorite stations yet — click the heart button on any station card.");
         historyListView = createStationListView("No tuned station history yet.");
 
-        directoryViews.clear();
-        directoryViews.put("forYou", wrapList(forYouListView));
-        directoryViews.put("bangladesh", wrapList(bangladeshListView));
-        directoryViews.put("genres", buildGenresPane());
-        directoryViews.put("countries", buildCountriesPane());
-        directoryViews.put("languages", buildLanguagesPane());
-        directoryViews.put("search", buildSearchPane());
-        directoryViews.put("favorites", buildFavoritesPane());
-        directoryViews.put("history", buildHistoryPane());
+        directoryTabs = new AnimatedTabs();
+        directoryTabs.getStyleClass().add("animated-tabs-compact");
+        directoryTabs.setAccentTone(ModernSlider.AccentTone.ROSE);
+        VBox.setVgrow(directoryTabs, Priority.ALWAYS);
+        directoryTabs.setTabs(List.of(
+                new AnimatedTabs.TabSpec("forYou", "For You", wrapList(forYouListView)),
+                new AnimatedTabs.TabSpec("bangladesh", "Bangladesh", wrapList(bangladeshListView)),
+                new AnimatedTabs.TabSpec("genres", "Genres", buildGenresPane()),
+                new AnimatedTabs.TabSpec("countries", "Countries", buildCountriesPane()),
+                new AnimatedTabs.TabSpec("languages", "Languages", buildLanguagesPane()),
+                new AnimatedTabs.TabSpec("search", "Search", buildSearchPane()),
+                new AnimatedTabs.TabSpec("favorites", "Favorites", buildFavoritesPane()),
+                new AnimatedTabs.TabSpec("history", "History", buildHistoryPane())
+        ));
+        directoryTabs.selectedTabIdProperty().addListener((o, ov, nv) -> {
+            if (nv != null) {
+                activeDirectoryKey = nv;
+                refreshActiveDirectoryTab();
+            }
+        });
 
-        FlowPane navBar = new FlowPane(6, 6);
-        navBar.setAlignment(Pos.CENTER_LEFT);
-        directoryNavButtons.clear();
-        addNavPill(navBar, "forYou", "For You");
-        addNavPill(navBar, "bangladesh", "Bangladesh");
-        addNavPill(navBar, "genres", "Genres");
-        addNavPill(navBar, "countries", "Countries");
-        addNavPill(navBar, "languages", "Languages");
-        addNavPill(navBar, "search", "Search");
-        addNavPill(navBar, "favorites", "Favorites");
-        addNavPill(navBar, "history", "History (20)");
-
-        directoryContentPane = new StackPane();
-        directoryContentPane.setMinSize(0, 220);
-        VBox.setVgrow(directoryContentPane, Priority.ALWAYS);
-        selectDirectoryTab("forYou", false);
-
-        card.getChildren().addAll(filterBar, directoryStatusLabel, navBar, directoryContentPane);
+        card.getChildren().addAll(filterBar, directoryStatusLabel, directoryTabs);
         return card;
-    }
-
-    private void addNavPill(FlowPane bar, String key, String label) {
-        Button btn = new Button(label);
-        btn.getStyleClass().addAll("chip-btn", "type-12");
-        btn.setMinWidth(Region.USE_PREF_SIZE);
-        btn.setUserData(key);
-        btn.setOnAction(e -> selectDirectoryTab(key, true));
-        directoryNavButtons.add(btn);
-        bar.getChildren().add(btn);
     }
 
     private void selectDirectoryTab(String key, boolean fetch) {
         activeDirectoryKey = key;
-        Node view = directoryViews.get(key);
-        if (view != null && directoryContentPane != null) {
-            directoryContentPane.getChildren().setAll(view);
-        }
-        for (Button btn : directoryNavButtons) {
-            boolean active = key.equals(btn.getUserData());
-            btn.getStyleClass().remove("chip-rose");
-            if (active) {
-                btn.getStyleClass().add("chip-rose");
-                btn.setStyle("-fx-background-color: -dp-rose-soft; -fx-border-color: -dp-accent-rose; -fx-text-fill: -dp-accent-rose;");
-            } else {
-                btn.setStyle("");
-            }
+        if (directoryTabs != null) {
+            directoryTabs.selectTab(key);
         }
         if (fetch) {
             refreshActiveDirectoryTab();
@@ -780,8 +765,7 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
     }
 
     private VBox buildCountriesPane() {
-        countryFacetCombo = new ComboBox<>(FXCollections.observableArrayList(DEFAULT_COUNTRIES));
-        countryFacetCombo.getStyleClass().add("dp-combo");
+        countryFacetCombo = new ModernComboBox<>(FXCollections.observableArrayList(DEFAULT_COUNTRIES));
         countryFacetCombo.setMinWidth(Region.USE_PREF_SIZE);
         countryFacetCombo.setAccessibleText("Select country");
         countryFacetCombo.setValue("United States");
@@ -794,8 +778,7 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
     }
 
     private VBox buildLanguagesPane() {
-        languageFacetCombo = new ComboBox<>(FXCollections.observableArrayList(DEFAULT_LANGUAGES));
-        languageFacetCombo.getStyleClass().add("dp-combo");
+        languageFacetCombo = new ModernComboBox<>(FXCollections.observableArrayList(DEFAULT_LANGUAGES));
         languageFacetCombo.setMinWidth(Region.USE_PREF_SIZE);
         languageFacetCombo.setAccessibleText("Select language");
         languageFacetCombo.setValue("english");
@@ -873,8 +856,9 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         ListView<Station> lv = new ListView<>();
         lv.setPrefHeight(245);
         lv.setMinHeight(175);
-        lv.setPlaceholder(new Label(placeholder));
+        lv.setPlaceholder(StateBanner.placeholder(placeholder));
         lv.setCellFactory(v -> new StationCell());
+        SmoothScroll.attachListView(lv);
         lv.setOnMouseClicked(e -> {
             if (e.getClickCount() >= 2) {
                 Station s = lv.getSelectionModel().getSelectedItem();
@@ -889,7 +873,7 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
     }
 
     private void refreshActiveDirectoryTab() {
-        if (directoryContentPane == null) {
+        if (directoryTabs == null) {
             return;
         }
         switch (activeDirectoryKey) {
@@ -1138,7 +1122,7 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         updateLiveBadge(state);
 
         boolean active = state == PlayerState.PLAYING || state == PlayerState.BUFFERING || state == PlayerState.LOADING;
-        playPauseBtn.setGraphic(active ? Icons.pauseIcon() : Icons.playIcon());
+        playPauseBtn.setGraphic(SvgIcons.sized(active ? SvgIcons.Icon.PAUSE : SvgIcons.Icon.PLAY, 16));
 
         boolean buffering = state == PlayerState.BUFFERING || state == PlayerState.LOADING;
         bufferingSpinner.setVisible(buffering);
@@ -1156,7 +1140,7 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         if (listeningTimerLabel != null) {
             listeningTimerLabel.setText("Listening " + formatSeconds(engine.getSessionListeningSeconds()));
         }
-        muteBtn.setGraphic(Icons.volumeIcon(engine.isMuted()));
+        muteBtn.setIcon(engine.isMuted() ? SvgIcons.Icon.VOLUME_MUTE : SvgIcons.Icon.VOLUME, 15);
     }
 
     private void syncStreamMetadata(String title) {
@@ -1270,7 +1254,8 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         boolean isFav = engine.getCurrentStation()
                 .map(s -> context.getStationVaultStore().isFavorite(s))
                 .orElse(false);
-        favBtn.setGraphic(Icons.heartIcon(isFav));
+        favBtn.setIcon(isFav ? SvgIcons.Icon.HEART_FILLED : SvgIcons.Icon.HEART, 16);
+        favBtn.setActiveToggled(isFav);
     }
 
     private void refreshFavoritesAndHistory() {
@@ -1481,7 +1466,7 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         private final Label nameLbl = new Label();
         private final Label metaLbl = new Label();
         private final Label tagsLbl = new Label();
-        private final Button heartBtn = new Button();
+        private final IconButton heartBtn = new IconButton(SvgIcons.Icon.HEART, "Toggle favorite station");
         private String boundFavicon = "";
 
         StationCell() {
@@ -1510,9 +1495,7 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
             info.setMinWidth(0);
             HBox.setHgrow(info, Priority.ALWAYS);
 
-            heartBtn.getStyleClass().add("icon-btn");
             heartBtn.setMinWidth(Region.USE_PREF_SIZE);
-            heartBtn.setAccessibleText("Toggle favorite station");
             heartBtn.setOnAction(e -> {
                 e.consume();
                 if (getItem() != null) {
@@ -1541,7 +1524,8 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
             tagsLbl.setVisible(!item.tags().isBlank());
 
             boolean isFav = context.getStationVaultStore().isFavorite(item);
-            heartBtn.setGraphic(Icons.heartIcon(isFav));
+            heartBtn.setIcon(isFav ? SvgIcons.Icon.HEART_FILLED : SvgIcons.Icon.HEART, 14);
+            heartBtn.setActiveToggled(isFav);
 
             Color[] pair = ArtColorExtractor.gradientPair(item.name());
             badge.setStyle("-fx-background-radius: 10px; -fx-background-color: linear-gradient(to bottom right, "

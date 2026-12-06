@@ -26,6 +26,9 @@ import com.daypulse.ui.MotionTokens;
 import com.daypulse.ui.PerfHudOverlay;
 import com.daypulse.ui.SkyRenderer;
 import com.daypulse.ui.Toast;
+import com.daypulse.ui.controls.IconButton;
+import com.daypulse.ui.controls.SmoothScroll;
+import com.daypulse.ui.controls.SvgIcons;
 import com.daypulse.util.TimeUtil;
 import com.daypulse.weather.SkyState;
 import javafx.animation.FadeTransition;
@@ -95,7 +98,7 @@ public class ShellController {
     private Chip cityChip;
     private Chip statusChip;
     private Chip streakChip;
-    private Button themeToggleButton;
+    private IconButton themeToggleButton;
 
     private ThemeMode activeThemeMode;
     private DayPulseModule activeModule;
@@ -299,6 +302,7 @@ public class ShellController {
         workspaceScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         workspaceScroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
         workspaceScroll.getStyleClass().add("workspace-scroll");
+        SmoothScroll.attach(workspaceScroll);
 
         mainChrome.setTop(buildTopBar());
         mainChrome.setCenter(workspaceScroll);
@@ -345,32 +349,26 @@ public class ShellController {
         statusChip.setMinWidth(Region.USE_PREF_SIZE);
         streakChip.setMinWidth(Region.USE_PREF_SIZE);
 
-        Button devToggleButton = new Button();
-        devToggleButton.getStyleClass().add("icon-btn");
+        IconButton devToggleButton = new IconButton(
+                SvgIcons.Icon.SLIDERS,
+                "Toggle Dev Demo panel",
+                "Dev / Demo Panel (Ctrl+Shift+D)");
         devToggleButton.setMinWidth(Region.USE_PREF_SIZE);
-        devToggleButton.setAccessibleText("Toggle Dev Demo panel");
-        devToggleButton.setTooltip(new Tooltip("Dev / Demo Panel (Ctrl+Shift+D)"));
-        devToggleButton.setGraphic(Icons.slidersDemo());
         devToggleButton.setOnAction(e -> devDemoPanel.toggle());
-        MotionTokens.installPressScale(devToggleButton, this::isReduceMotion);
 
-        themeToggleButton = new Button();
-        themeToggleButton.getStyleClass().add("icon-btn");
+        themeToggleButton = new IconButton(
+                SvgIcons.Icon.MOON,
+                "Switch theme",
+                "Switch Dark / Light theme");
         themeToggleButton.setMinWidth(Region.USE_PREF_SIZE);
-        themeToggleButton.setAccessibleText("Switch theme");
-        themeToggleButton.setTooltip(new Tooltip("Switch Dark / Light theme"));
-        themeToggleButton.setGraphic(Icons.themeIcon(true));
         themeToggleButton.setOnAction(e -> quickToggleTheme());
-        MotionTokens.installPressScale(themeToggleButton, this::isReduceMotion);
 
-        Button settingsButton = new Button();
-        settingsButton.getStyleClass().add("icon-btn");
+        IconButton settingsButton = new IconButton(
+                SvgIcons.Icon.SETTINGS,
+                "Open Settings",
+                "Settings");
         settingsButton.setMinWidth(Region.USE_PREF_SIZE);
-        settingsButton.setAccessibleText("Open Settings");
-        settingsButton.setTooltip(new Tooltip("Settings"));
-        settingsButton.setGraphic(Icons.settingsGear());
         settingsButton.setOnAction(e -> settingsOverlay.open());
-        MotionTokens.installPressScale(settingsButton, this::isReduceMotion);
 
         HBox chips = new HBox(10, cityChip, statusChip, streakChip, devToggleButton, themeToggleButton, settingsButton);
         chips.setAlignment(Pos.CENTER_RIGHT);
@@ -542,7 +540,7 @@ public class ShellController {
         themeApplier.accept(nextMode);
         skyPane.setThemeMode(nextMode);
         digestOverlay.setThemeMode(nextMode);
-        themeToggleButton.setGraphic(Icons.themeIcon(nextMode == ThemeMode.DARK));
+        themeToggleButton.setIcon(nextMode == ThemeMode.DARK ? SvgIcons.Icon.MOON : SvgIcons.Icon.SUN, 16);
     }
 
     /**

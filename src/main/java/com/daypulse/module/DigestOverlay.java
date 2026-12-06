@@ -7,9 +7,10 @@ import com.daypulse.core.DigestSection;
 import com.daypulse.core.MotionSettings;
 import com.daypulse.core.ThemeMode;
 import com.daypulse.data.AtomicFiles;
-import com.daypulse.ui.Icons;
 import com.daypulse.ui.Motion;
-import com.daypulse.ui.MotionTokens;
+import com.daypulse.ui.controls.IconButton;
+import com.daypulse.ui.controls.ModernTooltip;
+import com.daypulse.ui.controls.SvgIcons;
 import com.daypulse.util.TimeUtil;
 import com.daypulse.util.VaultException;
 import com.daypulse.web.DigestBuilder;
@@ -88,7 +89,7 @@ public class DigestOverlay extends StackPane {
         scrim.setOpacity(0.0);
         scrim.setOnMouseClicked(e -> close());
 
-        drawer.getStyleClass().add("digest-drawer");
+        drawer.getStyleClass().addAll("digest-drawer", "elevation-3");
         drawer.setPrefWidth(DRAWER_WIDTH);
         drawer.setMaxWidth(DRAWER_WIDTH);
         drawer.setMinSize(360, 0);
@@ -117,18 +118,20 @@ public class DigestOverlay extends StackPane {
 
         Button exportBtn = new Button("Export .html");
         exportBtn.getStyleClass().addAll("chip-btn", "type-12");
+        exportBtn.setGraphic(SvgIcons.sized(SvgIcons.Icon.DOWNLOAD, 13));
+        exportBtn.setGraphicTextGap(5);
+        exportBtn.setTooltip(ModernTooltip.create("Save self-contained offline HTML report"));
         exportBtn.setOnAction(e -> exportHtmlToFile());
 
         Button printBtn = new Button("Print");
         printBtn.getStyleClass().addAll("chip-btn", "type-12");
+        printBtn.setGraphic(SvgIcons.sized(SvgIcons.Icon.PRINTER, 13));
+        printBtn.setGraphicTextGap(5);
+        printBtn.setTooltip(ModernTooltip.create("Print Daily Digest"));
         printBtn.setOnAction(e -> printDigest());
 
-        Button closeBtn = new Button();
-        closeBtn.setGraphic(Icons.closeIcon());
-        closeBtn.getStyleClass().add("icon-btn");
-        closeBtn.setAccessibleText("Close Daily Digest");
+        IconButton closeBtn = new IconButton(SvgIcons.Icon.CLOSE, "Close Daily Digest", "Close (Esc)");
         closeBtn.setOnAction(e -> close());
-        MotionTokens.installPressScale(closeBtn, motionSettings::isReduceMotion);
 
         header.getChildren().addAll(title, spacer, exportBtn, printBtn, closeBtn);
         return header;

@@ -6,18 +6,25 @@ import com.daypulse.core.Settings;
 import com.daypulse.core.TemperatureUnit;
 import com.daypulse.core.ThemePreference;
 import com.daypulse.core.TimeFormat;
-import com.daypulse.ui.Icons;
+import com.daypulse.ui.Motion;
+import com.daypulse.ui.MotionTokens;
+import com.daypulse.ui.controls.IconButton;
+import com.daypulse.ui.controls.ModernComboBox;
+import com.daypulse.ui.controls.ModernSlider;
+import com.daypulse.ui.controls.RangeSlider;
+import com.daypulse.ui.controls.SegmentedControl;
+import com.daypulse.ui.controls.SmoothScroll;
+import com.daypulse.ui.controls.SvgIcons;
+import com.daypulse.ui.controls.ToggleSwitch;
 import javafx.animation.FadeTransition;
 import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
-import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
-import javafx.scene.control.Slider;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -25,7 +32,6 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.util.Duration;
-import com.daypulse.ui.MotionTokens;
 
 import java.time.LocalTime;
 import java.util.ArrayList;
@@ -42,17 +48,26 @@ public class SettingsOverlay extends StackPane {
     private final Consumer<String> toastNotifier;
 
     private final TextField nameField = new TextField();
-    private final ComboBox<CityLocation> cityCombo = new ComboBox<>();
-    private final ComboBox<TemperatureUnit> unitCombo = new ComboBox<>();
-    private final ComboBox<TimeFormat> timeFormatCombo = new ComboBox<>();
-    private final ComboBox<ThemePreference> themeCombo = new ComboBox<>();
-    private final ComboBox<LocalTime> bedtimeCombo = new ComboBox<>();
-    private final Slider halfLifeSlider = new Slider(3.0, 8.0, 5.0);
+    private final ComboBox<CityLocation> cityCombo = new ModernComboBox<>();
+    private final SegmentedControl<TemperatureUnit> unitSegment = new SegmentedControl<>(List.of(
+            new SegmentedControl.Segment<>(TemperatureUnit.CELSIUS, "°C"),
+            new SegmentedControl.Segment<>(TemperatureUnit.FAHRENHEIT, "°F")
+    ));
+    private final ComboBox<TimeFormat> timeFormatCombo = new ModernComboBox<>();
+    private final SegmentedControl<ThemePreference> themeSegment = new SegmentedControl<>(List.of(
+            new SegmentedControl.Segment<>(ThemePreference.AUTO, "Auto", SvgIcons.Icon.SPARKLES),
+            new SegmentedControl.Segment<>(ThemePreference.DARK, "Dark", SvgIcons.Icon.MOON),
+            new SegmentedControl.Segment<>(ThemePreference.LIGHT, "Light", SvgIcons.Icon.SUN)
+    ));
+    private final ComboBox<LocalTime> bedtimeCombo = new ModernComboBox<>();
+    private final ModernSlider halfLifeSlider = new ModernSlider(3.0, 8.0, 5.0);
     private final Label halfLifeValue = new Label("5.0 h");
-    private final Slider textScaleSlider = new Slider(90, 130, 100);
+    private final ModernSlider textScaleSlider = new ModernSlider(90, 130, 100);
     private final Label textScaleValue = new Label("100%");
-    private final CheckBox reduceMotionCheck = new CheckBox("Reduce Motion (disables sky particles & parallax)");
-    private final CheckBox alertSoundCheck = new CheckBox("Play soft chime for timer and kitchen alerts");
+    private final RangeSlider comfortRangeSlider = new RangeSlider(5, 38, 18, 27);
+    private final Label comfortRangeValue = new Label("18°C – 27°C");
+    private final ToggleSwitch reduceMotionCheck = new ToggleSwitch("Reduce Motion (disables sky particles & parallax)");
+    private final ToggleSwitch alertSoundCheck = new ToggleSwitch("Play soft chime for timer and kitchen alerts");
 
     private boolean open = false;
 
@@ -113,7 +128,7 @@ public class SettingsOverlay extends StackPane {
         modal.setMaxWidth(620);
         modal.maxHeightProperty().bind(heightProperty().subtract(40));
         modal.setMinHeight(0);
-        modal.getStyleClass().add("modal-card");
+        modal.getStyleClass().addAll("modal-card", "elevation-3");
 
         HBox header = new HBox(12);
         header.setAlignment(Pos.CENTER_LEFT);
@@ -121,55 +136,65 @@ public class SettingsOverlay extends StackPane {
         title.getStyleClass().addAll("font-serif", "type-28");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        Button closeBtn = new Button();
-        closeBtn.setGraphic(Icons.closeIcon());
-        closeBtn.getStyleClass().add("icon-btn");
-        closeBtn.setAccessibleText("Close Settings");
+        IconButton closeBtn = new IconButton(SvgIcons.Icon.CLOSE, "Close Settings", "Close (Esc)");
         closeBtn.setOnAction(e -> close());
         header.getChildren().addAll(title, spacer, closeBtn);
 
-        VBox form = new VBox(10);
+        VBox form = new VBox(12);
         form.setPadding(new Insets(2, 10, 6, 2));
 
         nameField.getStyleClass().add("dp-field");
         nameField.setPromptText("Your name");
 
         cityCombo.setMaxWidth(Double.MAX_VALUE);
-        cityCombo.getStyleClass().add("dp-combo");
         cityCombo.setItems(FXCollections.observableArrayList(CityLocation.PRESETS));
 
-        unitCombo.setMaxWidth(Double.MAX_VALUE);
-        unitCombo.getStyleClass().add("dp-combo");
-        unitCombo.setItems(FXCollections.observableArrayList(TemperatureUnit.values()));
-
+        unitSegment.setAccentTone(ModernSlider.AccentTone.AMBER);
         timeFormatCombo.setMaxWidth(Double.MAX_VALUE);
-        timeFormatCombo.getStyleClass().add("dp-combo");
         timeFormatCombo.setItems(FXCollections.observableArrayList(TimeFormat.values()));
 
-        themeCombo.setMaxWidth(Double.MAX_VALUE);
-        themeCombo.getStyleClass().add("dp-combo");
-        themeCombo.setItems(FXCollections.observableArrayList(ThemePreference.values()));
+        themeSegment.setAccentTone(ModernSlider.AccentTone.BLUE);
 
         bedtimeCombo.setMaxWidth(Double.MAX_VALUE);
-        bedtimeCombo.getStyleClass().add("dp-combo");
         bedtimeCombo.setItems(FXCollections.observableArrayList(buildBedtimeOptions()));
 
-        halfLifeSlider.setBlockIncrement(0.5);
+        halfLifeSlider.setAccentTone(ModernSlider.AccentTone.VIOLET);
+        halfLifeSlider.setMajorTickUnit(1.0);
+        halfLifeSlider.setMinorTickCount(1);
+        halfLifeSlider.setSnapToTicks(true);
+        halfLifeSlider.setShowTickMarks(true);
+        halfLifeSlider.setValueSuffix(" h");
         halfLifeSlider.valueProperty().addListener((o, ov, nv) ->
                 halfLifeValue.setText(String.format("%.1f h", Math.round(nv.doubleValue() * 2.0) / 2.0)));
         HBox halfLifeRow = new HBox(12, halfLifeSlider, halfLifeValue);
         HBox.setHgrow(halfLifeSlider, Priority.ALWAYS);
         halfLifeRow.setAlignment(Pos.CENTER_LEFT);
 
-        textScaleSlider.setBlockIncrement(5);
+        textScaleSlider.setAccentTone(ModernSlider.AccentTone.AMBER);
+        textScaleSlider.setMajorTickUnit(10);
+        textScaleSlider.setMinorTickCount(1);
+        textScaleSlider.setSnapToTicks(true);
+        textScaleSlider.setShowTickMarks(true);
+        textScaleSlider.setValueSuffix("%");
         textScaleSlider.valueProperty().addListener((o, ov, nv) ->
                 textScaleValue.setText((Math.round(nv.doubleValue() / 5.0) * 5) + "%"));
         HBox scaleRow = new HBox(12, textScaleSlider, textScaleValue);
         HBox.setHgrow(textScaleSlider, Priority.ALWAYS);
         scaleRow.setAlignment(Pos.CENTER_LEFT);
 
-        reduceMotionCheck.getStyleClass().add("dp-check");
-        alertSoundCheck.getStyleClass().add("dp-check");
+        comfortRangeSlider.setAccentTone(ModernSlider.AccentTone.CORAL);
+        comfortRangeSlider.setMinGap(2.0);
+        comfortRangeSlider.setSnapStep(1.0);
+        comfortRangeSlider.setUnitSuffix(" °C");
+        comfortRangeSlider.lowValueProperty().addListener((o, ov, nv) -> updateComfortRangeReadout());
+        comfortRangeSlider.highValueProperty().addListener((o, ov, nv) -> updateComfortRangeReadout());
+        unitSegment.selectedValueProperty().addListener((o, ov, nv) -> updateComfortRangeReadout());
+        HBox comfortRow = new HBox(12, comfortRangeSlider, comfortRangeValue);
+        HBox.setHgrow(comfortRangeSlider, Priority.ALWAYS);
+        comfortRow.setAlignment(Pos.CENTER_LEFT);
+
+        reduceMotionCheck.setAccentTone(ModernSlider.AccentTone.VIOLET);
+        alertSoundCheck.setAccentTone(ModernSlider.AccentTone.MINT);
 
         Button clearCacheBtn = new Button("Clear Cached Data");
         clearCacheBtn.getStyleClass().add("dp-secondary-btn");
@@ -193,9 +218,10 @@ public class SettingsOverlay extends StackPane {
 
         form.getChildren().addAll(
                 labeled("Name", nameField),
-                twoColumn(labeled("Home City", cityCombo), labeled("Theme", themeCombo)),
-                twoColumn(labeled("Units", unitCombo), labeled("Clock Format", timeFormatCombo)),
+                twoColumn(labeled("Home City", cityCombo), labeled("Theme", themeSegment)),
+                twoColumn(labeled("Units", unitSegment), labeled("Clock Format", timeFormatCombo)),
                 twoColumn(labeled("Target Bedtime", bedtimeCombo), labeled("Caffeine Half-life (3-8 h)", halfLifeRow)),
+                labeled("Comfortable Outdoor Temperature Range", comfortRow),
                 labeled("Text Size (90-130%)", scaleRow),
                 reduceMotionCheck,
                 alertSoundCheck,
@@ -207,6 +233,7 @@ public class SettingsOverlay extends StackPane {
         scroller.setFitToWidth(true);
         scroller.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         scroller.setMinHeight(0);
+        SmoothScroll.attach(scroller);
         VBox.setVgrow(scroller, Priority.ALWAYS);
 
         Region bottomSpacer = new Region();
@@ -231,16 +258,26 @@ public class SettingsOverlay extends StackPane {
         Settings s = context.getSettings();
         nameField.setText(s.userName());
         cityCombo.setValue(s.city());
-        unitCombo.setValue(s.temperatureUnit());
+        unitSegment.setSelectedValue(s.temperatureUnit());
         timeFormatCombo.setValue(s.timeFormat());
-        themeCombo.setValue(s.themePreference());
+        themeSegment.setSelectedValue(s.themePreference());
         bedtimeCombo.setValue(s.bedtime());
         halfLifeSlider.setValue(s.caffeineHalfLifeHours());
         halfLifeValue.setText(String.format("%.1f h", s.caffeineHalfLifeHours()));
+        comfortRangeSlider.setRange(s.comfortMinC(), s.comfortMaxC());
+        updateComfortRangeReadout();
         textScaleSlider.setValue(s.textScalePercent());
         textScaleValue.setText(s.textScalePercent() + "%");
         reduceMotionCheck.setSelected(s.reduceMotion());
         alertSoundCheck.setSelected(s.alertSoundEnabled());
+    }
+
+    private void updateComfortRangeReadout() {
+        TemperatureUnit unit = unitSegment.getSelectedValue() != null
+                ? unitSegment.getSelectedValue() : TemperatureUnit.CELSIUS;
+        double lowDisp = unit.formatValue(comfortRangeSlider.getLowValue());
+        double highDisp = unit.formatValue(comfortRangeSlider.getHighValue());
+        comfortRangeValue.setText(Math.round(lowDisp) + "–" + Math.round(highDisp) + " " + unit.getSymbol());
     }
 
     private void saveAndClose() {
@@ -251,15 +288,17 @@ public class SettingsOverlay extends StackPane {
         Settings updated = new Settings(
                 nameField.getText(),
                 cityCombo.getValue() != null ? cityCombo.getValue() : prev.city(),
-                unitCombo.getValue() != null ? unitCombo.getValue() : prev.temperatureUnit(),
+                unitSegment.getSelectedValue() != null ? unitSegment.getSelectedValue() : prev.temperatureUnit(),
                 timeFormatCombo.getValue() != null ? timeFormatCombo.getValue() : prev.timeFormat(),
-                themeCombo.getValue() != null ? themeCombo.getValue() : prev.themePreference(),
+                themeSegment.getSelectedValue() != null ? themeSegment.getSelectedValue() : prev.themePreference(),
                 bedtimeCombo.getValue() != null ? bedtimeCombo.getValue() : prev.bedtime(),
                 halfLife,
                 textScale,
                 reduceMotionCheck.isSelected(),
                 alertSoundCheck.isSelected(),
-                true);
+                true,
+                comfortRangeSlider.getLowValue(),
+                comfortRangeSlider.getHighValue());
         context.updateSettings(updated);
         toastNotifier.accept("Preferences saved");
         close();
