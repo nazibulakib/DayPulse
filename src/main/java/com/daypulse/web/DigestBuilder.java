@@ -28,6 +28,7 @@ import java.util.Locale;
 public final class DigestBuilder {
 
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy");
+    private static final String COMBINED_CSS = readResource("/web/digest.css") + "\n" + readResource("/web/print.css");
 
     /**
      * Strict safelist for trusted internal {@link DigestSection} markup blocks:
@@ -54,7 +55,7 @@ public final class DigestBuilder {
             List<DigestSection> rawSections,
             WeatherSnapshot weatherSnapshot,
             TemperatureUnit tempUnit) {
-        String css = readResource("/web/digest.css") + "\n" + readResource("/web/print.css");
+        String css = COMBINED_CSS;
         ThemeMode effectiveTheme = themeMode == null ? ThemeMode.DARK : themeMode;
         String safeCity = HtmlEscape.escape(cityName == null || cityName.isBlank() ? "Dhaka" : cityName);
         String safeDate = HtmlEscape.escape((date == null ? LocalDate.now() : date).format(DATE_FORMAT));

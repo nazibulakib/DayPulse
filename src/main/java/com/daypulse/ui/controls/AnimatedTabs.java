@@ -115,6 +115,9 @@ public class AnimatedTabs extends VBox {
         underline.getStyleClass().add("animated-tabs-underline");
         underline.setManaged(false);
         underline.setMouseTransparent(true);
+        underline.setMinSize(1.0, 2.5);
+        underline.setPrefSize(1.0, 2.5);
+        underline.setMaxSize(1.0, 2.5);
         underline.setVisible(false);
 
         headerPane.getStyleClass().add("animated-tabs-header");
@@ -400,8 +403,7 @@ public class AnimatedTabs extends VBox {
             xSpring.snapTo(targetX);
             wSpring.snapTo(w);
             stopLoop();
-            underline.resize(w, 2.5);
-            underline.setTranslateX(targetX);
+            applyUnderlineTransform(targetX, w);
         } else {
             xSpring.setTarget(targetX);
             wSpring.setTarget(w);
@@ -426,10 +428,15 @@ public class AnimatedTabs extends VBox {
     private void onFrame(double dtSeconds, long nowNanos) {
         boolean xMoving = xSpring.step(dtSeconds);
         boolean wMoving = wSpring.step(dtSeconds);
-        underline.resize(Math.max(4, wSpring.getValue()), 2.5);
-        underline.setTranslateX(xSpring.getValue());
+        applyUnderlineTransform(xSpring.getValue(), wSpring.getValue());
         if (!xMoving && !wMoving) {
             stopLoop();
         }
+    }
+
+    private void applyUnderlineTransform(double x, double width) {
+        double safeW = Math.max(4.0, width);
+        underline.setScaleX(safeW);
+        underline.setTranslateX(x + (safeW - 1.0) * 0.5);
     }
 }

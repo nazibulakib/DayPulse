@@ -124,6 +124,7 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
     private FadeTransition livePulse;
     private float[] latestSpectrum = new float[64];
     private double visualizerClockSec = 0.0;
+    private double visualizerIdleAccum = 0.0;
     private boolean moduleVisible = false;
 
     private StackPane rootPane;
@@ -1457,7 +1458,17 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
 
     private void setupVisualizerLoop() {
         visualizerListener = (dt, nowNanos) -> {
-            visualizerClockSec += dt;
+            if (engine.getState() != PlayerState.PLAYING) {
+                visualizerIdleAccum += dt;
+                if (visualizerIdleAccum < 0.032) {
+                    return;
+                }
+                visualizerClockSec += Math.min(FrameClock.MAX_DT_SECONDS, visualizerIdleAccum);
+                visualizerIdleAccum = 0.0;
+            } else {
+                visualizerIdleAccum = 0.0;
+                visualizerClockSec += dt;
+            }
             drawVisualizerFrame();
         };
     }

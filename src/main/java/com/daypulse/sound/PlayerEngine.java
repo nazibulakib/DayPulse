@@ -71,9 +71,11 @@ public class PlayerEngine {
 
     private ScheduledFuture<?> pendingReconnect;
     private ScheduledFuture<?> pendingDuckRestore;
+    private ScheduledFuture<?> pendingPersist;
     private ScheduledFuture<?> heartbeatTask;
     private RadioBrowserSource radioClickNotifier;
     private StationVaultStore stationVaultStore;
+    private final boolean asyncPersistence;
 
     public PlayerEngine(
             AudioBackend backend,
@@ -96,6 +98,7 @@ public class PlayerEngine {
         this.clock = clock;
         this.stateStore = stateStore;
         this.uiDispatcher = uiDispatcher;
+        this.asyncPersistence = autoHeartbeat;
         this.sleepTimer = new SleepTimer(clock);
 
         restorePersistedState();
@@ -173,7 +176,12 @@ public class PlayerEngine {
             this.sessionListeningSeconds = 0L;
         }
         if (stationVaultStore != null) {
-            stationVaultStore.recordHistory(station);
+            if (asyncPersistence && !scheduler.isShutdown()) {
+                final Station snap = station;
+                scheduler.execute(() -> stationVaultStore.recordHistory(snap));
+            } else {
+                stationVaultStore.recordHistory(station);
+            }
         }
         openCurrentAndPlay(true);
     }
@@ -298,7 +306,8 @@ public class PlayerEngine {
     }
 
     public void shutdown() {
-        persistState();
+        cancelPersist();
+        persistStateImmediate();
         cancelReconnect();
         cancelDuckRestore();
         if (heartbeatTask != null) {
@@ -414,6 +423,18 @@ public class PlayerEngine {
         if (stateStore == null) {
             return;
         }
+        if (!asyncPersistence || scheduler.isShutdown()) {
+            persistStateImmediate();
+            return;
+        }
+        cancelPersist();
+        pendingPersist = scheduler.schedule(this::persistStateImmediate, 250L, TimeUnit.MILLISECONDS);
+    }
+
+    private void persistStateImmediate() {
+        if (stateStore == null) {
+            return;
+        }
         stateStore.save(new PlayerStateStore.PersistedPlayerState(
                 currentStation,
                 volume,
@@ -421,6 +442,13 @@ public class PlayerEngine {
                 equalizer.isEnabled(),
                 equalizer.getPreset(),
                 equalizer.getBandGains()));
+    }
+
+    private void cancelPersist() {
+        if (pendingPersist != null) {
+            pendingPersist.cancel(false);
+            pendingPersist = null;
+        }
     }
 
     private void cancelReconnect() {

@@ -29,6 +29,34 @@ public class CaffeineWaveCanvas extends Pane {
 
     private static final double REVEAL_SECONDS = 0.45;
     private static final double MORPH_SECONDS = 0.30;
+    private static final Font FONT_10 = Font.font("Inter", 10);
+    private static final Font FONT_11 = Font.font("Inter", 11);
+
+    private static final Color TEXT_DARK = Color.web("#E8ECF4");
+    private static final Color TEXT_LIGHT = Color.web("#1B2233");
+    private static final Color MUTED_DARK = Color.web("#9AA4B8");
+    private static final Color MUTED_LIGHT = Color.web("#556075");
+    private static final Color GRID_DARK = Color.rgb(255, 255, 255, 0.08);
+    private static final Color GRID_LIGHT = Color.rgb(27, 34, 51, 0.08);
+    private static final Color CURVE_DARK = Color.web("#A78BFA");
+    private static final Color CURVE_LIGHT = Color.web("#6D28D9");
+    private static final Color GHOST_DARK = Color.web("#FFB86B");
+    private static final Color GHOST_LIGHT = Color.web("#B45309");
+    private static final Color THRESH_DARK = Color.rgb(255, 122, 122, 0.72);
+    private static final Color THRESH_LIGHT = Color.rgb(185, 28, 28, 0.65);
+    private static final Color DAY_BAND_DARK = Color.rgb(255, 210, 130, 0.07);
+    private static final Color DAY_BAND_LIGHT = Color.rgb(255, 194, 102, 0.16);
+    private static final Color NOW_DARK = Color.web("#6EE7B7");
+    private static final Color NOW_LIGHT = Color.web("#047857");
+    private static final Color CROSSHAIR_DARK = Color.rgb(255, 255, 255, 0.32);
+    private static final Color CROSSHAIR_LIGHT = Color.rgb(27, 34, 51, 0.28);
+    private static final Color PILL_DARK = Color.rgb(15, 22, 42, 0.92);
+    private static final Color PILL_LIGHT = Color.rgb(255, 253, 248, 0.95);
+
+    private LinearGradient cachedCurveFill;
+    private ThemeMode cachedFillTheme;
+    private double cachedFillTop = -1.0;
+    private double cachedFillHeight = -1.0;
 
     private final Canvas canvas = new Canvas();
 
@@ -232,12 +260,12 @@ public class CaffeineWaveCanvas extends Pane {
         gc.clearRect(0, 0, w, h);
 
         boolean dark = themeMode == ThemeMode.DARK;
-        Color textColor = dark ? Color.web("#E8ECF4") : Color.web("#1B2233");
-        Color mutedColor = dark ? Color.web("#9AA4B8") : Color.web("#556075");
-        Color gridColor = dark ? Color.rgb(255, 255, 255, 0.08) : Color.rgb(27, 34, 51, 0.08);
-        Color curveColor = dark ? Color.web("#A78BFA") : Color.web("#6D28D9");
-        Color ghostColor = dark ? Color.web("#FFB86B") : Color.web("#B45309");
-        Color thresholdColor = dark ? Color.rgb(255, 122, 122, 0.72) : Color.rgb(185, 28, 28, 0.65);
+        Color textColor = dark ? TEXT_DARK : TEXT_LIGHT;
+        Color mutedColor = dark ? MUTED_DARK : MUTED_LIGHT;
+        Color gridColor = dark ? GRID_DARK : GRID_LIGHT;
+        Color curveColor = dark ? CURVE_DARK : CURVE_LIGHT;
+        Color ghostColor = dark ? GHOST_DARK : GHOST_LIGHT;
+        Color thresholdColor = dark ? THRESH_DARK : THRESH_LIGHT;
 
         double padLeft = 44.0;
         double padRight = 18.0;
@@ -257,23 +285,30 @@ public class CaffeineWaveCanvas extends Pane {
         double dx1 = padLeft + (srHours / totalHours) * plotW;
         double dx2 = padLeft + (ssHours / totalHours) * plotW;
         if (dx2 > dx1) {
-            gc.setFill(dark ? Color.rgb(255, 210, 130, 0.07) : Color.rgb(255, 194, 102, 0.16));
+            gc.setFill(dark ? DAY_BAND_DARK : DAY_BAND_LIGHT);
             gc.fillRect(dx1, padTop, dx2 - dx1, plotH);
-            gc.setFont(Font.font("Inter", 10));
+            gc.setFont(FONT_10);
             gc.setFill(mutedColor);
             gc.setTextAlign(TextAlignment.LEFT);
             gc.setTextBaseline(VPos.TOP);
             gc.fillText("Daylight", dx1 + 6, padTop + 6);
         }
 
-        double peakData = points.stream()
-                .mapToDouble(p -> showWhatIf ? Math.max(p.baseMg(), p.withWhatIfMg()) : p.baseMg())
-                .max()
-                .orElse(100.0);
+        double peakData = 0.0;
+        for (int i = 0; i < points.size(); i++) {
+            CaffeineModel.CurvePoint p = points.get(i);
+            double v = showWhatIf ? Math.max(p.baseMg(), p.withWhatIfMg()) : p.baseMg();
+            if (v > peakData) {
+                peakData = v;
+            }
+        }
+        if (points.isEmpty()) {
+            peakData = 100.0;
+        }
         double maxY = Math.max(120.0, Math.ceil(Math.max(peakData, sleepThresholdMg * 1.4) / 50.0) * 50.0);
 
         // Horizontal grid & Y labels
-        gc.setFont(Font.font("Inter", 11));
+        gc.setFont(FONT_11);
         gc.setTextAlign(TextAlignment.RIGHT);
         gc.setTextBaseline(VPos.CENTER);
         for (int g = 0; g <= 2; g++) {
@@ -294,7 +329,7 @@ public class CaffeineWaveCanvas extends Pane {
         gc.setLineDashes(5, 4);
         gc.strokeLine(padLeft, threshY, w - padRight, threshY);
         gc.restore();
-        gc.setFont(Font.font("Inter", 10));
+        gc.setFont(FONT_10);
         gc.setFill(thresholdColor);
         gc.setTextAlign(TextAlignment.RIGHT);
         gc.setTextBaseline(VPos.BOTTOM);
@@ -335,6 +370,18 @@ public class CaffeineWaveCanvas extends Pane {
 
             // Base curve gradient fill + stroke
             int endIdx = Math.min(n, drawCount);
+            if (cachedCurveFill == null
+                    || cachedFillTheme != themeMode
+                    || Math.abs(padTop - cachedFillTop) > 0.5
+                    || Math.abs(plotH - cachedFillHeight) > 0.5) {
+                cachedCurveFill = new LinearGradient(
+                        0, padTop, 0, padTop + plotH, false, CycleMethod.NO_CYCLE,
+                        new Stop(0.0, Color.color(curveColor.getRed(), curveColor.getGreen(), curveColor.getBlue(), 0.28)),
+                        new Stop(1.0, Color.TRANSPARENT));
+                cachedFillTheme = themeMode;
+                cachedFillTop = padTop;
+                cachedFillHeight = plotH;
+            }
             gc.save();
             gc.beginPath();
             gc.moveTo(xs[0], padTop + plotH);
@@ -343,10 +390,7 @@ public class CaffeineWaveCanvas extends Pane {
             }
             gc.lineTo(xs[endIdx - 1], padTop + plotH);
             gc.closePath();
-            gc.setFill(new LinearGradient(
-                    0, padTop, 0, padTop + plotH, false, CycleMethod.NO_CYCLE,
-                    new Stop(0.0, Color.color(curveColor.getRed(), curveColor.getGreen(), curveColor.getBlue(), 0.28)),
-                    new Stop(1.0, Color.TRANSPARENT)));
+            gc.setFill(cachedCurveFill);
             gc.fill();
             gc.restore();
 
@@ -363,7 +407,7 @@ public class CaffeineWaveCanvas extends Pane {
             if (hoveredIndex >= 0 && hoveredIndex < n) {
                 CaffeineModel.CurvePoint hp = points.get(hoveredIndex);
                 double hx = xs[hoveredIndex];
-                gc.setStroke(dark ? Color.rgb(255, 255, 255, 0.32) : Color.rgb(27, 34, 51, 0.28));
+                gc.setStroke(dark ? CROSSHAIR_DARK : CROSSHAIR_LIGHT);
                 gc.setLineWidth(1.0);
                 gc.strokeLine(hx, padTop, hx, padTop + plotH);
 
@@ -374,10 +418,10 @@ public class CaffeineWaveCanvas extends Pane {
                         TimeUtil.formatTime(hp.time().toLocalTime(), use24Hour), hp.baseMg());
                 double pillW = showWhatIf ? 275 : 145;
                 double px = Math.max(padLeft, Math.min(w - padRight - pillW, hx - pillW / 2.0));
-                gc.setFill(dark ? Color.rgb(15, 22, 42, 0.92) : Color.rgb(255, 253, 248, 0.95));
+                gc.setFill(dark ? PILL_DARK : PILL_LIGHT);
                 gc.fillRoundRect(px, 2, pillW, 20, 10, 10);
                 gc.setFill(textColor);
-                gc.setFont(Font.font("Inter", 11));
+                gc.setFont(FONT_11);
                 gc.setTextAlign(TextAlignment.CENTER);
                 gc.setTextBaseline(VPos.CENTER);
                 gc.fillText(msg, px + pillW / 2.0, 12);
@@ -388,12 +432,12 @@ public class CaffeineWaveCanvas extends Pane {
         double nowHours = java.time.Duration.between(dayStart, nowTime).toMinutes() / 60.0;
         if (nowHours >= 0.0 && nowHours <= totalHours) {
             double nx = padLeft + (nowHours / totalHours) * plotW;
-            Color nowColor = dark ? Color.web("#6EE7B7") : Color.web("#047857");
+            Color nowColor = dark ? NOW_DARK : NOW_LIGHT;
             gc.setStroke(nowColor);
             gc.setLineWidth(1.5);
             gc.strokeLine(nx, padTop, nx, padTop + plotH);
             gc.setFill(nowColor);
-            gc.setFont(Font.font("Inter", 10));
+            gc.setFont(FONT_10);
             gc.setTextAlign(TextAlignment.CENTER);
             gc.setTextBaseline(VPos.BOTTOM);
             gc.fillText("Now", nx, padTop - 3);
@@ -410,14 +454,14 @@ public class CaffeineWaveCanvas extends Pane {
             gc.strokeLine(bx, padTop, bx, padTop + plotH);
             gc.restore();
             gc.setFill(ghostColor);
-            gc.setFont(Font.font("Inter", 10));
+            gc.setFont(FONT_10);
             gc.setTextAlign(TextAlignment.CENTER);
             gc.setTextBaseline(VPos.BOTTOM);
             gc.fillText("Bed", bx, padTop - 3);
         }
 
         // X axis ticks
-        gc.setFont(Font.font("Inter", 11));
+        gc.setFont(FONT_11);
         gc.setFill(mutedColor);
         gc.setTextAlign(TextAlignment.CENTER);
         gc.setTextBaseline(VPos.TOP);

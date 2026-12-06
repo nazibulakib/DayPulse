@@ -9,19 +9,19 @@
     -fx-border-width: 1px;
     -fx-border-radius: 12px;
     -fx-padding: 12px 14px;
-    -fx-effect: dropshadow(gaussian, -dp-shadow-sm, 8, 0.0, 0, 2);
+    -fx-effect: dropshadow(two-pass-box, -dp-shadow-sm, 6, 0.0, 0, 2);
 }
 
 .elevation-2,
 .glass-pane,
 .glass-card {
-    -fx-background-color: linear-gradient(to bottom, -dp-glass-top, -dp-glass-bottom);
+    -fx-background-color: -dp-glass-top;
     -fx-background-radius: 18px;
     -fx-border-color: -dp-border;
     -fx-border-width: 1px;
     -fx-border-radius: 18px;
     -fx-padding: 18px 20px;
-    -fx-effect: dropshadow(gaussian, -dp-shadow-md, 16, 0.0, 0, 5);
+    -fx-effect: dropshadow(two-pass-box, -dp-shadow-md, 12, 0.0, 0, 4);
 }
 
 .glass-pane {
@@ -34,12 +34,12 @@
     -fx-border-color: -dp-border-strong;
     -fx-border-width: 1px;
     -fx-border-radius: 22px;
-    -fx-effect: dropshadow(gaussian, -dp-shadow-lg, 24, 0.0, 0, 10);
+    -fx-effect: dropshadow(two-pass-box, -dp-shadow-lg, 18, 0.0, 0, 8);
 }
 
 /* Status chips & pills */
 .chip {
-    -fx-background-color: linear-gradient(to bottom, -dp-glass-top, -dp-glass-bottom);
+    -fx-background-color: -dp-glass-bottom;
     -fx-background-radius: 999px;
     -fx-border-color: -dp-border;
     -fx-border-width: 1px;
@@ -49,7 +49,7 @@
 }
 
 .chip-btn {
-    -fx-background-color: linear-gradient(to bottom, -dp-glass-top, -dp-glass-bottom);
+    -fx-background-color: -dp-glass-bottom;
     -fx-background-radius: 999px;
     -fx-border-color: -dp-border;
     -fx-border-width: 1px;
@@ -121,7 +121,7 @@
 
 /* Icon buttons */
 .icon-btn {
-    -fx-background-color: linear-gradient(to bottom, -dp-glass-top, -dp-glass-bottom);
+    -fx-background-color: -dp-glass-bottom;
     -fx-background-radius: 999px;
     -fx-border-color: -dp-border;
     -fx-border-width: 1px;
@@ -153,7 +153,7 @@
     -fx-border-width: 1px;
     -fx-border-radius: 999px;
     -fx-padding: 7px 14px;
-    -fx-effect: dropshadow(gaussian, -dp-shadow-md, 14, 0.0, 0, 3);
+    -fx-effect: dropshadow(two-pass-box, -dp-shadow-md, 12, 0.0, 0, 4);
 }
 
 .dock-btn {
@@ -211,6 +211,7 @@
     -fx-background-color: -dp-bg-elevated;
     -fx-border-color: -dp-border-strong;
     -fx-border-width: 0 0 0 1px;
+    -fx-effect: null;
 }
 
 /* Skeleton loader bars */
@@ -227,7 +228,7 @@
     -fx-border-width: 1px;
     -fx-border-radius: 999px;
     -fx-padding: 10px 18px;
-    -fx-effect: dropshadow(gaussian, -dp-shadow-lg, 24, 0.0, 0, 8);
+    -fx-effect: dropshadow(two-pass-box, -dp-shadow-lg, 18, 0.0, 0, 8);
 }
 
 /* Tooltip */
@@ -250,7 +251,7 @@
     -fx-border-width: 1px;
     -fx-border-radius: 22px;
     -fx-padding: 20px 24px;
-    -fx-effect: dropshadow(gaussian, -dp-shadow-lg, 14, 0.0, 0, 4);
+    -fx-effect: dropshadow(two-pass-box, -dp-shadow-lg, 18, 0.0, 0, 8);
 }
 
 .dp-field,
@@ -269,7 +270,7 @@
 .dp-combo:focused {
     -fx-border-color: -dp-focus-ring;
     -fx-border-width: 1.5px;
-    -fx-effect: dropshadow(gaussian, -dp-focus-ring, 8, 0.22, 0, 0);
+    -fx-effect: dropshadow(two-pass-box, -dp-focus-ring, 6, 0.22, 0, 0);
 }
 
 .dp-combo .list-cell {
@@ -394,7 +395,7 @@
     -fx-border-width: 1px;
     -fx-border-radius: 18px;
     -fx-padding: 18px 20px;
-    -fx-effect: dropshadow(gaussian, -dp-shadow-lg, 24, 0.0, 0, 8);
+    -fx-effect: dropshadow(two-pass-box, -dp-shadow-lg, 18, 0.0, 0, 8);
 }
 
 /* Workspace tabs, pills, article prose, and list styling */
@@ -475,7 +476,7 @@
     -fx-border-color: -dp-accent-blue;
     -fx-border-width: 1px;
     -fx-border-radius: 16px;
-    -fx-effect: dropshadow(gaussian, -dp-shadow-md, 16, 0.0, 0, 4);
+    -fx-effect: dropshadow(two-pass-box, -dp-shadow-md, 12, 0.0, 0, 4);
 }
 
 .perf-hud-danger {
@@ -524,7 +525,7 @@
 .dp-icon-button:hover {
     -fx-background-color: -dp-glass-hover;
     -fx-border-color: -dp-border-strong;
-    -fx-effect: dropshadow(gaussian, -dp-shadow-sm, 8, 0.0, 0, 2);
+    -fx-effect: dropshadow(two-pass-box, -dp-shadow-sm, 6, 0.0, 0, 2);
 }
 
 .dp-icon-button:focused {
@@ -593,13 +594,13 @@
     -fx-border-width: 2.5px;
     -fx-background-radius: 999px;
     -fx-border-radius: 999px;
-    -fx-effect: dropshadow(gaussian, -dp-shadow-sm, 6, 0.0, 0, 2);
+    -fx-effect: dropshadow(two-pass-box, -dp-shadow-sm, 6, 0.0, 0, 2);
 }
 
 .modern-slider:focused .ms-thumb,
 .range-slider:focused .ms-thumb {
     -fx-border-color: -dp-focus-ring;
-    -fx-effect: dropshadow(gaussian, -dp-focus-ring, 8, 0.28, 0, 0);
+    -fx-effect: dropshadow(two-pass-box, -dp-focus-ring, 6, 0.28, 0, 0);
 }
 
 .ms-thumb-glow {
@@ -614,7 +615,7 @@
     -fx-background-radius: 8px;
     -fx-border-radius: 8px;
     -fx-padding: 3px 8px;
-    -fx-effect: dropshadow(gaussian, -dp-shadow-md, 10, 0.0, 0, 3);
+    -fx-effect: dropshadow(two-pass-box, -dp-shadow-md, 12, 0.0, 0, 4);
 }
 
 .ms-bubble-label {
@@ -727,7 +728,7 @@
     -fx-border-width: 1px;
     -fx-background-radius: 999px;
     -fx-border-radius: 999px;
-    -fx-effect: dropshadow(gaussian, -dp-shadow-sm, 4, 0.0, 0, 1);
+    -fx-effect: dropshadow(two-pass-box, -dp-shadow-sm, 6, 0.0, 0, 2);
 }
 
 .toggle-switch:selected .toggle-switch-thumb {
@@ -764,7 +765,7 @@
     -fx-border-width: 1px;
     -fx-background-radius: 9px;
     -fx-border-radius: 9px;
-    -fx-effect: dropshadow(gaussian, -dp-shadow-sm, 6, 0.0, 0, 1);
+    -fx-effect: dropshadow(two-pass-box, -dp-shadow-sm, 6, 0.0, 0, 2);
 }
 
 .segmented-control.slider-accent-blue .segmented-indicator { -fx-border-color: -dp-accent-blue; }
@@ -929,7 +930,7 @@
     -fx-border-radius: 10px;
     -fx-font-size: 0.857em;
     -fx-padding: 7px 11px;
-    -fx-effect: dropshadow(gaussian, -dp-shadow-md, 14, 0.0, 0, 4);
+    -fx-effect: dropshadow(two-pass-box, -dp-shadow-md, 12, 0.0, 0, 4);
 }
 
 /* In-App Modal Dialog */
@@ -943,7 +944,7 @@
     -fx-border-color: -dp-border-strong;
     -fx-border-width: 1px;
     -fx-border-radius: 20px;
-    -fx-effect: dropshadow(gaussian, -dp-shadow-lg, 24, 0.0, 0, 10);
+    -fx-effect: dropshadow(two-pass-box, -dp-shadow-lg, 18, 0.0, 0, 8);
 }
 
 .dp-dialog-badge {
@@ -975,7 +976,7 @@
     -fx-background-radius: 14px;
     -fx-border-radius: 14px;
     -fx-padding: 10px 12px;
-    -fx-effect: dropshadow(gaussian, -dp-shadow-md, 16, 0.0, 0, 5);
+    -fx-effect: dropshadow(two-pass-box, -dp-shadow-md, 12, 0.0, 0, 4);
 }
 
 .toast-icon-badge {

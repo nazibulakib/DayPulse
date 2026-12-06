@@ -49,15 +49,15 @@
 
 /* 3 Shadow levels */
 .shadow-sm {
-    -fx-effect: dropshadow(gaussian, -dp-shadow-sm, 10, 0.0, 0, 2);
+    -fx-effect: dropshadow(two-pass-box, -dp-shadow-sm, 6, 0.0, 0, 2);
 }
 
 .shadow-md {
-    -fx-effect: dropshadow(gaussian, -dp-shadow-md, 20, 0.0, 0, 6);
+    -fx-effect: dropshadow(two-pass-box, -dp-shadow-md, 12, 0.0, 0, 4);
 }
 
 .shadow-lg {
-    -fx-effect: dropshadow(gaussian, -dp-shadow-lg, 34, 0.0, 0, 12);
+    -fx-effect: dropshadow(two-pass-box, -dp-shadow-lg, 18, 0.0, 0, 8);
 }
 
 /* Keyboard focus accessibility ring across all interactive controls */

@@ -32,18 +32,14 @@ import com.daypulse.ui.controls.SvgIcons;
 import com.daypulse.util.TimeUtil;
 import com.daypulse.weather.SkyState;
 import javafx.animation.FadeTransition;
-import javafx.animation.Interpolator;
 import javafx.animation.ParallelTransition;
+import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.geometry.Bounds;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Scene;
-import javafx.scene.SnapshotParameters;
-import javafx.scene.image.Image;
-import javafx.scene.image.ImageView;
-import javafx.scene.image.WritableImage;
 import javafx.util.Duration;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -61,6 +57,7 @@ import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 
 import java.time.ZonedDateTime;
+import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 
@@ -105,6 +102,8 @@ public class ShellController {
     private int activeIndex = -1;
     private ParallelTransition activeTransition;
     private FadeTransition themeFadeTransition;
+    private PauseTransition webPrewarmPause;
+    private int prewarmModuleCursor = 0;
     private boolean windowMinimized = false;
     private boolean networkFallbackActive = false;
     private final java.util.Set<String> firstStaggeredModules = new java.util.HashSet<>();
@@ -255,6 +254,35 @@ public class ShellController {
         if (!context.getSettings().onboardingCompleted()) {
             onboardingOverlay.show();
         }
+        webPrewarmPause = new PauseTransition(Duration.millis(300));
+        webPrewarmPause.setOnFinished(e -> stepIdlePrewarm());
+        webPrewarmPause.play();
+    }
+
+    private void stepIdlePrewarm() {
+        List<DayPulseModule> mods = registry.getModules();
+        if (prewarmModuleCursor < mods.size()) {
+            mods.get(prewarmModuleCursor).getView();
+            prewarmModuleCursor++;
+            webPrewarmPause = new PauseTransition(Duration.millis(120));
+            webPrewarmPause.setOnFinished(e -> stepIdlePrewarm());
+            webPrewarmPause.play();
+            return;
+        }
+        digestOverlay.prewarm();
+        webPrewarmPause = null;
+    }
+
+    private void prewarmAllModulesAndDigest() {
+        if (webPrewarmPause != null) {
+            webPrewarmPause.stop();
+            webPrewarmPause = null;
+        }
+        for (DayPulseModule mod : registry.getModules()) {
+            mod.getView();
+        }
+        prewarmModuleCursor = registry.getModules().size();
+        digestOverlay.prewarm();
     }
 
     public void setWindowMinimized(boolean minimized) {
@@ -273,6 +301,9 @@ public class ShellController {
     }
 
     public void shutdown() {
+        if (webPrewarmPause != null) {
+            webPrewarmPause.stop();
+        }
         if (autopilot != null) {
             autopilot.cancel();
         }
@@ -553,18 +584,19 @@ public class ShellController {
             themeFadeTransition = null;
         }
         try {
-            WritableImage snapshot = root.snapshot(new SnapshotParameters(), null);
-            ImageView veil = new ImageView(snapshot);
+            Region veil = new Region();
             veil.setMouseTransparent(true);
-            veil.setOpacity(1.0);
+            String outgoingBg = nextMode == ThemeMode.LIGHT ? "#0B1020" : "#F7F4EE";
+            veil.setStyle("-fx-background-color: " + outgoingBg + ";");
+            veil.setOpacity(0.72);
             Motion.enableSpeedCache(veil);
             root.getChildren().add(veil);
             applyThemeImmediate(nextMode);
 
-            FadeTransition fade = new FadeTransition(Motion.THEME_CROSSFADE, veil);
-            fade.setFromValue(1.0);
+            FadeTransition fade = new FadeTransition(Motion.BASE, veil);
+            fade.setFromValue(0.72);
             fade.setToValue(0.0);
-            fade.setInterpolator(Motion.STANDARD);
+            fade.setInterpolator(Motion.DECELERATE);
             fade.setOnFinished(e -> {
                 Motion.clearSpeedCache(veil);
                 root.getChildren().remove(veil);
@@ -660,7 +692,7 @@ public class ShellController {
     }
 
     private static void collectTopLevelCards(Node node, int depth, java.util.List<Node> out) {
-        if (node == null || out.size() >= Motion.MAX_STAGGER_ITEMS) {
+        if (node == null || !node.isVisible() || out.size() >= Motion.MAX_STAGGER_ITEMS) {
             return;
         }
         if (node.getStyleClass().contains("glass-card")) {
@@ -689,50 +721,55 @@ public class ShellController {
             return;
         }
         devDemoPanel.close();
-        autopilot = new AutopilotBenchmark(context, registry, new AutopilotBenchmark.HostCallbacks() {
-            @Override
-            public void selectModule(DayPulseModule module) {
-                ShellController.this.selectModule(module);
-            }
+        prewarmAllModulesAndDigest();
+        PauseTransition settlePause = new PauseTransition(Duration.millis(650));
+        settlePause.setOnFinished(ev -> {
+            autopilot = new AutopilotBenchmark(context, registry, new AutopilotBenchmark.HostCallbacks() {
+                @Override
+                public void selectModule(DayPulseModule module) {
+                    ShellController.this.selectModule(module);
+                }
 
-            @Override
-            public void openDigest() {
-                digestOverlay.open();
-                dock.setDigestOpen(true);
-            }
+                @Override
+                public void openDigest() {
+                    digestOverlay.open();
+                    dock.setDigestOpen(true);
+                }
 
-            @Override
-            public void closeDigest() {
-                digestOverlay.close();
-                dock.setDigestOpen(false);
-            }
+                @Override
+                public void closeDigest() {
+                    digestOverlay.close();
+                    dock.setDigestOpen(false);
+                }
 
-            @Override
-            public void sweepDockButton(int index) {
-                dock.sweepHoverForBenchmark(index);
-            }
+                @Override
+                public void sweepDockButton(int index) {
+                    dock.sweepHoverForBenchmark(index);
+                }
 
-            @Override
-            public Node getWorkspaceRoot() {
-                return workspaceViewport;
-            }
+                @Override
+                public Node getWorkspaceRoot() {
+                    return workspaceViewport;
+                }
 
-            @Override
-            public void ensurePerfHudOpen() {
-                perfHud.open();
-            }
+                @Override
+                public void ensurePerfHudOpen() {
+                    perfHud.open();
+                }
 
-            @Override
-            public void notifyStatus(String message) {
-                toast.show(message, isReduceMotion());
-            }
+                @Override
+                public void notifyStatus(String message) {
+                    toast.show(message, isReduceMotion());
+                }
+            });
+            autopilot.start(summary -> {
+                if (exitOnFinish) {
+                    shutdown();
+                    Platform.exit();
+                }
+            });
         });
-        autopilot.start(summary -> {
-            if (exitOnFinish) {
-                shutdown();
-                Platform.exit();
-            }
-        });
+        settlePause.play();
     }
 
     private boolean isReduceMotion() {

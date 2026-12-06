@@ -73,11 +73,12 @@ public final class MotionTokens {
         boolean fullAxis = !reduced && heavy != null;
         double direction = forward ? 1.0 : -1.0;
 
+        // Translate + Opacity only: strictly eligible for CacheHint.SPEED (zero per-frame re-rasterization)
         Motion.enableSpeedCache(incoming);
         incoming.setOpacity(0.0);
         incoming.setTranslateX(fullAxis ? direction * PARALLAX_SLIDE_PX : 0.0);
-        incoming.setScaleX(fullAxis ? 0.985 : 1.0);
-        incoming.setScaleY(fullAxis ? 0.985 : 1.0);
+        incoming.setScaleX(1.0);
+        incoming.setScaleY(1.0);
 
         Duration fadeDuration = reduced ? INSTANT : BASE;
         FadeTransition fadeIn = new FadeTransition(fadeDuration, incoming);
@@ -93,14 +94,7 @@ public final class MotionTokens {
             slideIn.setToX(0.0);
             slideIn.setInterpolator(Motion.EMPHASIZED);
 
-            ScaleTransition scaleIn = new ScaleTransition(BASE, incoming);
-            scaleIn.setFromX(0.985);
-            scaleIn.setFromY(0.985);
-            scaleIn.setToX(1.0);
-            scaleIn.setToY(1.0);
-            scaleIn.setInterpolator(Motion.DECELERATE);
-
-            group.getChildren().addAll(slideIn, scaleIn);
+            group.getChildren().add(slideIn);
         }
 
         if (outgoing != null && outgoing != incoming) {
@@ -117,14 +111,7 @@ public final class MotionTokens {
                 slideOut.setToX(-direction * PARALLAX_SLIDE_PX);
                 slideOut.setInterpolator(Motion.EMPHASIZED);
 
-                ScaleTransition scaleOut = new ScaleTransition(BASE, outgoing);
-                scaleOut.setFromX(1.0);
-                scaleOut.setFromY(1.0);
-                scaleOut.setToX(0.992);
-                scaleOut.setToY(0.992);
-                scaleOut.setInterpolator(Motion.ACCELERATE);
-
-                group.getChildren().addAll(slideOut, scaleOut);
+                group.getChildren().add(slideOut);
             }
         }
 

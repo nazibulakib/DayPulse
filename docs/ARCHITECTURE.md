@@ -12,7 +12,7 @@ DayPulse follows a clean, layered desktop architecture structured around an OOP 
 |---|---|
 | `com.daypulse.app` | Composition root (`AppContext`), `DayPulseApp`, `Launcher`, `ShellController`, `ModuleRegistry` |
 | `com.daypulse.core` | `DayPulseModule` base class, `DigestContributor`, `AppEventBus`, `DayPulseEvent`, `Settings`, `StreakTracker`, `MotionSettings` |
-| `com.daypulse.module` | Five workspace UI modules + `DigestOverlay`, `SettingsOverlay`, `DevDemoPanel`, `OnboardingOverlay` |
+| `com.daypulse.module` | Five workspace UI modules + `DigestOverlay`, `SettingsOverlay`, `DevDemoPanel`, `ControlsGalleryOverlay`, `OnboardingOverlay` |
 | `com.daypulse.weather` | `WeatherProvider` decorator chain, `OpenMeteoWeatherProvider`, `CachedWeatherProvider`, `CommuteAdvisor`, `SkyState` |
 | `com.daypulse.read` | `FeedService`, `ArticleExtractor`, `AnalysisAxis` hierarchy, `LanguageAnalyzer`, `WikipediaService`, `RsvpController` |
 | `com.daypulse.cook` | `RecipeSource`, `TheMealDbRecipeSource`, `RecipeScraper`, `IngredientParser`, `RecipeScaler`, `AirFryerConverter`, `IngredientSubstituter`, `NutritionService`, `TimelineScheduler`, `TimelineRunner` |
@@ -21,7 +21,8 @@ DayPulse follows a clean, layered desktop architecture structured around an OOP 
 | `com.daypulse.web` | `DigestBuilder` (inline SVG + CSP HTML), `WebViewFactory` (JS off, external link guard), `HtmlEscape` |
 | `com.daypulse.data` | `Vault`, `AtomicFiles`, `CacheStore<T>`, `JsonStore` |
 | `com.daypulse.net` | `HttpGateway` interface, `JdkHttpGateway` (timeouts, retries, 3 MB cap, http/https guard) |
-| `com.daypulse.ui` | Design-system components (`GlassPane`, `FloatingDock`, `MiniPlayer`, `TuningDialCanvas`, `Chip`, `Card`, `Skeleton`, `Toast`) and Canvas renderers |
+| `com.daypulse.ui` | Motion system (`Motion`, `MotionTokens`, `SpringValue`), single `FrameClock` (`AnimationTimer` pulse hub), `PerfTracker`, `PerfHudOverlay`, `PrismDiagnostics`, `AutopilotBenchmark`, layout/canvas primitives (`GlassPane`, `FloatingDock`, `MiniPlayer`, `SkyRenderer`, `TuningDialCanvas`, `StripChart`, `CaffeineWaveCanvas`, `TimelineCanvas`, `RadarChartCanvas`) |
+| `com.daypulse.ui.controls` | Reusable accessible JavaFX control kit (`ModernSlider`, `ModernSliderSkin`, `RangeSlider`, `ToggleSwitch`, `SegmentedControl<T>`, `AnimatedTabs`, `Stepper`, `IconButton`, `ModernComboBox<T>`, `ModernTooltip`, `InAppDialog`, `ToastStack`, `ProgressRing`, `SmoothScroll`, `StateBanner`, `SvgIcons`) |
 | `com.daypulse.util` | `AppLogging`, `Result<T>`, `TimeUtil`, typed domain exceptions (`NetworkUnavailableException`, `ParseFailedException`, `VaultException`) |
 
 ---
@@ -60,11 +61,59 @@ classDiagram
         -SkyRenderer skyPane
         -FloatingDock dock
         -MiniPlayer miniPlayer
+        -PerfHudOverlay perfHud
+        -ControlsGalleryOverlay controlsGallery
         +selectModule(DayPulseModule) void
         +setWindowMinimized(boolean) void
+        +startAutopilotBenchmark(boolean) void
     }
     ShellController --> ModuleRegistry
     ShellController --> AppContext
+    ShellController --> PerfHudOverlay
+    ShellController --> ControlsGalleryOverlay
+    ShellController ..> MotionTokens
+    FrameClock o-- SkyRenderer
+    FrameClock o-- FloatingDock
+
+    class FrameClock {
+        <<singleton>>
+        -AnimationTimer timer
+        -PerfTracker perfTracker
+        +register(FrameListener) void
+        +unregister(FrameListener) void
+    }
+
+    class Motion {
+        <<utility>>
+        +INSTANT Duration
+        +FAST Duration
+        +BASE Duration
+        +SLOW Duration
+        +stagger(List, ...) void
+        +enableSpeedCache(Node) void
+    }
+    Motion *-- SpringValue
+
+    class ModernSlider {
+        +AccentTone accentTone
+        #createDefaultSkin() Skin
+    }
+    class ModernSliderSkin
+    Slider <|-- ModernSlider
+    SkinBase~Slider~ <|-- ModernSliderSkin
+    ModernSlider o-- ModernSliderSkin
+    Control <|-- RangeSlider
+    CheckBox <|-- ToggleSwitch
+    Button <|-- IconButton
+    ComboBox <|-- ModernComboBox
+    ModernSlider --> SvgIcons
+    IconButton --> SvgIcons
+    InAppDialog --> SvgIcons
+    FrameClock o-- ModernSliderSkin
+    FrameClock o-- ToggleSwitch
+    FrameClock o-- SegmentedControl
+    FrameClock o-- AnimatedTabs
+    FrameClock o-- ProgressRing
 
     class WeatherProvider {
         <<interface>>
@@ -163,12 +212,13 @@ sequenceDiagram
 
     User->>Dock: Click icon or press Ctrl+1..5
     Dock->>Shell: selectModule(nextModule)
-    Shell->>Prev: onHide() (pauses AnimationTimers, cancels tasks)
-    Shell->>Next: getView() (lazy buildView() once)
+    Shell->>Dock: setActiveModuleIndex(index) (Spring indicator on FrameClock)
+    Shell->>Prev: onHide() (unregisters FrameClock listeners, cancels tasks)
+    Shell->>Next: getView() (pre-warmed / lazy buildView() once)
     Shell->>Sky: setCalmMode(nextIndex != 0)
     Shell->>Shell: updateMiniPlayer()
-    Shell->>Shell: MotionTokens.transitionWorkspace (crossfade + 24px slide or instant under Reduce Motion)
-    Shell->>Next: onShow() (starts active timers, renders state)
+    Shell->>Shell: MotionTokens.transitionWorkspace (GPU translate+opacity with CacheHint.SPEED or instant)
+    Shell->>Next: onShow() (registers active FrameClock listeners, renders state)
 ```
 
 ### 2. Weather Fetch -> Cache -> Multi-Module UI

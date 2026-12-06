@@ -1,6 +1,7 @@
 package com.daypulse.module;
 
 import com.daypulse.app.AppContext;
+import com.daypulse.core.DayPulseEvent;
 import com.daypulse.core.ThemePreference;
 import com.daypulse.ui.Motion;
 import com.daypulse.ui.controls.AnimatedTabs;
@@ -17,6 +18,7 @@ import com.daypulse.ui.controls.Stepper;
 import com.daypulse.ui.controls.SvgIcons;
 import com.daypulse.ui.controls.ToastStack;
 import com.daypulse.ui.controls.ToggleSwitch;
+import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
 import javafx.geometry.NodeOrientation;
@@ -90,6 +92,10 @@ public class ControlsGalleryOverlay extends StackPane {
                 event.consume();
             }
         });
+        if (context != null) {
+            context.getEventBus().subscribe(DayPulseEvent.SettingsChanged.class,
+                    e -> Platform.runLater(this::syncHeaderState));
+        }
     }
 
     public void open() {

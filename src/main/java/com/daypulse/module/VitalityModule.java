@@ -21,6 +21,7 @@ import com.daypulse.ui.CaffeineWaveCanvas;
 import com.daypulse.ui.Card;
 import com.daypulse.ui.Chip;
 import com.daypulse.ui.FocusRingCanvas;
+import com.daypulse.ui.FrameClock;
 import com.daypulse.ui.Motion;
 import com.daypulse.ui.MotionTokens;
 import com.daypulse.ui.controls.ModernComboBox;
@@ -30,8 +31,6 @@ import com.daypulse.ui.controls.SvgIcons;
 import com.daypulse.ui.controls.ToggleSwitch;
 import com.daypulse.web.HtmlEscape;
 import javafx.animation.Animation;
-import javafx.animation.KeyFrame;
-import javafx.animation.Timeline;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
@@ -49,7 +48,6 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.media.AudioClip;
 import javafx.scene.paint.Color;
-import javafx.util.Duration;
 
 import java.net.URL;
 import java.time.LocalDate;
@@ -79,13 +77,16 @@ public class VitalityModule extends DayPulseModule {
 
     private final List<DrinkLog> todayLogs = new ArrayList<>();
     private LocalDate loadedDate;
-    private Timeline timerTicker;
+    private final FrameClock.FrameListener timerFrameListener = this::onFocusTimerFrame;
+    private boolean tickerActive = false;
+    private double focusTickAccum = 0.0;
     private AudioClip chimeClip;
 
     private ComboBox<Beverage> beverageCombo;
     private TextField mgField;
     private ComboBox<String> timeOptionCombo;
     private ModernSlider sleepThresholdSlider;
+    private long lastRenderedSleepThreshold = -1L;
     private Label sleepThresholdValueLabel;
     private ModernSlider halfLifeSlider;
     private Label halfLifeValueLabel;
@@ -169,6 +170,7 @@ public class VitalityModule extends DayPulseModule {
     @Override
     public void onHide() {
         focusRing.stopAnimation();
+        stopTicker();
     }
 
     @Override
@@ -319,8 +321,11 @@ public class VitalityModule extends DayPulseModule {
         sleepThresholdValueLabel.setMinWidth(Region.USE_PREF_SIZE);
         sleepThresholdSlider.valueProperty().addListener((o, ov, nv) -> {
             long rounded = Math.round(nv.doubleValue() / 5.0) * 5;
-            sleepThresholdValueLabel.setText(rounded + " mg threshold");
-            refreshCurve(false);
+            if (rounded != lastRenderedSleepThreshold) {
+                lastRenderedSleepThreshold = rounded;
+                sleepThresholdValueLabel.setText(rounded + " mg threshold");
+                refreshCurve(false);
+            }
         });
 
         double initHalfLife = context.getSettings().caffeineHalfLifeHours();
@@ -653,6 +658,7 @@ public class VitalityModule extends DayPulseModule {
             startTickerIfNeeded();
         } else if (focusTimer.isRunning()) {
             focusTimer.pause();
+            stopTicker();
         } else {
             focusTimer.resume();
             startTickerIfNeeded();
@@ -661,15 +667,30 @@ public class VitalityModule extends DayPulseModule {
     }
 
     private void startTickerIfNeeded() {
-        if (timerTicker != null) {
-            if (timerTicker.getStatus() != Animation.Status.RUNNING) {
-                timerTicker.play();
-            }
+        if (focusTimer.isRunning() && focusTimer.getPhase() != FocusPhase.IDLE && !tickerActive) {
+            tickerActive = true;
+            focusTickAccum = 0.0;
+            FrameClock.getInstance().register(timerFrameListener);
+        }
+    }
+
+    private void stopTicker() {
+        if (tickerActive) {
+            tickerActive = false;
+            FrameClock.getInstance().unregister(timerFrameListener);
+        }
+    }
+
+    private void onFocusTimerFrame(double dtSeconds, long nowNanos) {
+        if (!focusTimer.isRunning() || focusTimer.getPhase() == FocusPhase.IDLE) {
+            stopTicker();
             return;
         }
-        timerTicker = new Timeline(new KeyFrame(Duration.millis(250), e -> handleTick()));
-        timerTicker.setCycleCount(Animation.INDEFINITE);
-        timerTicker.play();
+        focusTickAccum += dtSeconds;
+        if (focusTickAccum >= 0.25) {
+            focusTickAccum = 0.0;
+            handleTick();
+        }
     }
 
     private void handleTick() {

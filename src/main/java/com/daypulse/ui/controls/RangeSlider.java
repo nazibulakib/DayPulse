@@ -268,18 +268,31 @@ public class RangeSlider extends Control {
 
         private int activeDragThumb = 0; // 0=none, 1=low, 2=high
         private boolean selectedHighForKeys = false;
+        private boolean bubblesVisible = false;
         private double trackStart = 0.0;
         private double trackLength = 100.0;
+        private double lastX = 0.0;
+        private double lastY = 0.0;
+        private double lastW = 0.0;
+        private double lastH = 0.0;
+        private boolean hasBounds = false;
+        private String lastLowText = "";
+        private String lastHighText = "";
 
         private final ChangeListener<Object> layoutListener;
+        private final ChangeListener<Number> valueListener;
 
         RangeSliderSkin(RangeSlider control) {
             super(control);
             track.getStyleClass().add("ms-track");
+            track.setManaged(false);
             fill.getStyleClass().add("ms-fill");
+            fill.setManaged(false);
 
             lowThumb.getStyleClass().add("ms-thumb");
+            lowThumb.setManaged(false);
             highThumb.getStyleClass().add("ms-thumb");
+            highThumb.setManaged(false);
             lowThumb.setPrefSize(THUMB_SIZE, THUMB_SIZE);
             highThumb.setPrefSize(THUMB_SIZE, THUMB_SIZE);
 
@@ -300,10 +313,14 @@ public class RangeSlider extends Control {
                 updateBubbleLabels();
                 getSkinnable().requestLayout();
             };
+            valueListener = (o, ov, nv) -> {
+                updateBubbleLabels();
+                repositionDynamicParts();
+            };
             control.minProperty().addListener(layoutListener);
             control.maxProperty().addListener(layoutListener);
-            control.lowValueProperty().addListener(layoutListener);
-            control.highValueProperty().addListener(layoutListener);
+            control.lowValueProperty().addListener(valueListener);
+            control.highValueProperty().addListener(valueListener);
             control.unitSuffixProperty().addListener(layoutListener);
             control.nodeOrientationProperty().addListener(layoutListener);
 
@@ -402,16 +419,23 @@ public class RangeSlider extends Control {
         }
 
         private void showBubbles(boolean show) {
+            bubblesVisible = show;
+            if (show) {
+                repositionDynamicParts();
+            }
             if (Motion.isReduceMotion()) {
                 lowBubble.setOpacity(show ? 1.0 : 0.0);
                 highBubble.setOpacity(show ? 1.0 : 0.0);
                 return;
             }
-            for (StackPane b : new StackPane[] { lowBubble, highBubble }) {
-                FadeTransition ft = new FadeTransition(Motion.FAST, b);
-                ft.setToValue(show ? 1.0 : 0.0);
-                ft.play();
-            }
+            fadeBubble(lowBubble, show);
+            fadeBubble(highBubble, show);
+        }
+
+        private static void fadeBubble(StackPane bubble, boolean show) {
+            FadeTransition ft = new FadeTransition(Motion.FAST, bubble);
+            ft.setToValue(show ? 1.0 : 0.0);
+            ft.play();
         }
 
         private void updateBubbleLabels() {
@@ -419,16 +443,42 @@ public class RangeSlider extends Control {
             if (rs == null) {
                 return;
             }
-            lowBubbleLbl.setText(rs.formatReadout(rs.getLowValue()));
-            highBubbleLbl.setText(rs.formatReadout(rs.getHighValue()));
+            String lowTxt = rs.formatReadout(rs.getLowValue());
+            if (!lowTxt.equals(lastLowText)) {
+                lastLowText = lowTxt;
+                lowBubbleLbl.setText(lowTxt);
+            }
+            String highTxt = rs.formatReadout(rs.getHighValue());
+            if (!highTxt.equals(lastHighText)) {
+                lastHighText = highTxt;
+                highBubbleLbl.setText(highTxt);
+            }
         }
 
         @Override
         protected void layoutChildren(double x, double y, double w, double h) {
-            RangeSlider rs = getSkinnable();
-            boolean rtl = rs.getEffectiveNodeOrientation() == NodeOrientation.RIGHT_TO_LEFT;
+            this.lastX = x;
+            this.lastY = y;
+            this.lastW = w;
+            this.lastH = h;
+            this.hasBounds = w > 0.0 && h > 0.0;
             trackStart = x + THUMB_SIZE * 0.5;
             trackLength = Math.max(30.0, w - THUMB_SIZE);
+            double cy = snapPositionY(y + h * 0.5);
+            track.resizeRelocate(trackStart, cy - TRACK_THICKNESS * 0.5, trackLength, TRACK_THICKNESS);
+            repositionDynamicParts();
+        }
+
+        private void repositionDynamicParts() {
+            RangeSlider rs = getSkinnable();
+            if (!hasBounds || rs == null) {
+                return;
+            }
+            double x = lastX;
+            double y = lastY;
+            double w = lastW;
+            double h = lastH;
+            boolean rtl = rs.getEffectiveNodeOrientation() == NodeOrientation.RIGHT_TO_LEFT;
             double cy = snapPositionY(y + h * 0.5);
 
             double span = Math.max(1e-6, rs.getMax() - rs.getMin());
@@ -438,7 +488,6 @@ public class RangeSlider extends Control {
             double lowX = trackStart + (rtl ? (1.0 - lowRatio) : lowRatio) * trackLength;
             double highX = trackStart + (rtl ? (1.0 - highRatio) : highRatio) * trackLength;
 
-            track.resizeRelocate(trackStart, cy - TRACK_THICKNESS * 0.5, trackLength, TRACK_THICKNESS);
             double fillLeft = Math.min(lowX, highX);
             double fillWidth = Math.abs(highX - lowX);
             fill.resizeRelocate(fillLeft, cy - TRACK_THICKNESS * 0.5, fillWidth, TRACK_THICKNESS);
@@ -447,10 +496,12 @@ public class RangeSlider extends Control {
             lowThumb.resizeRelocate(snapPositionX(lowX - THUMB_SIZE * 0.5), thumbTop, THUMB_SIZE, THUMB_SIZE);
             highThumb.resizeRelocate(snapPositionX(highX - THUMB_SIZE * 0.5), thumbTop, THUMB_SIZE, THUMB_SIZE);
 
-            double lbw = Math.max(36.0, lowBubbleLbl.prefWidth(-1) + 12.0);
-            double hbw = Math.max(36.0, highBubbleLbl.prefWidth(-1) + 12.0);
-            lowBubble.resizeRelocate(Math.max(0, lowX - lbw * 0.5), thumbTop - 28.0, lbw, 22.0);
-            highBubble.resizeRelocate(Math.min(x + w - hbw, highX - hbw * 0.5), thumbTop - 28.0, hbw, 22.0);
+            if (bubblesVisible || lowBubble.getOpacity() > 0.005 || highBubble.getOpacity() > 0.005) {
+                double lbw = Math.max(36.0, lowBubbleLbl.prefWidth(-1) + 12.0);
+                double hbw = Math.max(36.0, highBubbleLbl.prefWidth(-1) + 12.0);
+                lowBubble.resizeRelocate(Math.max(0, lowX - lbw * 0.5), thumbTop - 28.0, lbw, 22.0);
+                highBubble.resizeRelocate(Math.min(x + w - hbw, highX - hbw * 0.5), thumbTop - 28.0, hbw, 22.0);
+            }
         }
 
         @Override
@@ -469,8 +520,8 @@ public class RangeSlider extends Control {
             if (rs != null) {
                 rs.minProperty().removeListener(layoutListener);
                 rs.maxProperty().removeListener(layoutListener);
-                rs.lowValueProperty().removeListener(layoutListener);
-                rs.highValueProperty().removeListener(layoutListener);
+                rs.lowValueProperty().removeListener(valueListener);
+                rs.highValueProperty().removeListener(valueListener);
                 rs.unitSuffixProperty().removeListener(layoutListener);
                 rs.nodeOrientationProperty().removeListener(layoutListener);
             }

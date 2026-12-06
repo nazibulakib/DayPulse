@@ -9,8 +9,10 @@ import java.lang.reflect.Type;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -29,6 +31,11 @@ public class StationVaultStore {
     private final Path presetsFile;
     private final Path historyFile;
 
+    private List<Station> cachedFavorites;
+    private Set<String> cachedFavoriteKeys;
+    private List<Station> cachedPresets;
+    private List<Station> cachedHistory;
+
     public StationVaultStore(Vault vault) {
         this.vault = vault;
         this.favoritesFile = vault.getRoot().resolve("radio-favorites.json");
@@ -36,19 +43,30 @@ public class StationVaultStore {
         this.historyFile = vault.getRoot().resolve("radio-history.json");
     }
 
-    public List<Station> getFavorites() {
-        return readList(favoritesFile);
+    public synchronized List<Station> getFavorites() {
+        if (cachedFavorites == null) {
+            cachedFavorites = readList(favoritesFile);
+            cachedFavoriteKeys = null;
+        }
+        return cachedFavorites;
     }
 
-    public boolean isFavorite(Station station) {
+    public synchronized boolean isFavorite(Station station) {
         if (station == null) {
             return false;
         }
-        String key = identityKey(station);
-        return getFavorites().stream().anyMatch(s -> identityKey(s).equals(key));
+        if (cachedFavoriteKeys == null) {
+            List<Station> favs = getFavorites();
+            Set<String> keys = new HashSet<>(Math.max(16, favs.size() * 2));
+            for (Station s : favs) {
+                keys.add(identityKey(s));
+            }
+            cachedFavoriteKeys = keys;
+        }
+        return cachedFavoriteKeys.contains(identityKey(station));
     }
 
-    public boolean toggleFavorite(Station station) throws VaultException {
+    public synchronized boolean toggleFavorite(Station station) throws VaultException {
         if (station == null) {
             return false;
         }
@@ -64,11 +82,13 @@ public class StationVaultStore {
             added = true;
         }
         writeList(favoritesFile, favs);
+        cachedFavorites = List.copyOf(favs);
+        cachedFavoriteKeys = null;
         syncPresetsFromFavorites(favs);
         return added;
     }
 
-    public int importFavorites(List<Station> imported) throws VaultException {
+    public synchronized int importFavorites(List<Station> imported) throws VaultException {
         if (imported == null || imported.isEmpty()) {
             return 0;
         }
@@ -84,6 +104,8 @@ public class StationVaultStore {
             }
         }
         writeList(favoritesFile, favs);
+        cachedFavorites = List.copyOf(favs);
+        cachedFavoriteKeys = null;
         syncPresetsFromFavorites(favs);
         return added;
     }
@@ -91,8 +113,11 @@ public class StationVaultStore {
     /**
      * Returns up to 6 quick-tune preset slots. Missing slots fall back dynamically from favorites order.
      */
-    public List<Station> getPresets() {
-        List<Station> stored = readList(presetsFile);
+    public synchronized List<Station> getPresets() {
+        if (cachedPresets == null) {
+            cachedPresets = readList(presetsFile);
+        }
+        List<Station> stored = cachedPresets;
         List<Station> favs = getFavorites();
         List<Station> merged = new ArrayList<>(MAX_PRESETS);
 
@@ -112,7 +137,7 @@ public class StationVaultStore {
         return List.copyOf(merged);
     }
 
-    public Optional<Station> getPresetSlot(int oneBasedSlot) {
+    public synchronized Optional<Station> getPresetSlot(int oneBasedSlot) {
         if (oneBasedSlot < 1 || oneBasedSlot > MAX_PRESETS) {
             return Optional.empty();
         }
@@ -121,14 +146,17 @@ public class StationVaultStore {
         return idx < presets.size() ? Optional.of(presets.get(idx)) : Optional.empty();
     }
 
-    public List<Station> getHistory() {
-        return readList(historyFile);
+    public synchronized List<Station> getHistory() {
+        if (cachedHistory == null) {
+            cachedHistory = readList(historyFile);
+        }
+        return cachedHistory;
     }
 
     /**
      * Prepends a newly tuned station to listening history (deduplicated, capped at 20 entries).
      */
-    public void recordHistory(Station station) {
+    public synchronized void recordHistory(Station station) {
         if (station == null || station.effectiveStreamUrl().isBlank()) {
             return;
         }
@@ -139,14 +167,16 @@ public class StationVaultStore {
         if (history.size() > MAX_HISTORY) {
             history = new ArrayList<>(history.subList(0, MAX_HISTORY));
         }
+        cachedHistory = List.copyOf(history);
         try {
-            writeList(historyFile, history);
+            writeList(historyFile, cachedHistory);
         } catch (VaultException ex) {
             LOG.log(Level.FINE, "Could not update radio history", ex);
         }
     }
 
-    public void clearHistory() throws VaultException {
+    public synchronized void clearHistory() throws VaultException {
+        cachedHistory = List.of();
         writeList(historyFile, List.of());
     }
 
@@ -154,6 +184,7 @@ public class StationVaultStore {
         List<Station> capped = favs.size() > MAX_PRESETS
                 ? List.copyOf(favs.subList(0, MAX_PRESETS))
                 : List.copyOf(favs);
+        cachedPresets = capped;
         writeList(presetsFile, capped);
     }
 

@@ -11,6 +11,9 @@ import javafx.scene.paint.Color;
  */
 public abstract class Visualizer {
 
+    private static final Color DEFAULT_ACCENT_DARK = Color.web("#F472B6");
+    private static final Color DEFAULT_ACCENT_LIGHT = Color.web("#BE185D");
+
     private final String name;
     protected final float[] smoothed = new float[SpectrumNormalizer.DEFAULT_BANDS];
     private final float[] idleFrame = new float[SpectrumNormalizer.DEFAULT_BANDS];
@@ -52,7 +55,7 @@ public abstract class Visualizer {
 
         Color effectiveAccent = accentColor != null
                 ? accentColor
-                : (themeMode == ThemeMode.DARK ? Color.web("#F472B6") : Color.web("#BE185D"));
+                : (themeMode == ThemeMode.DARK ? DEFAULT_ACCENT_DARK : DEFAULT_ACCENT_LIGHT);
         drawFrame(gc, width, height, smoothed, themeMode, effectiveAccent);
     }
 

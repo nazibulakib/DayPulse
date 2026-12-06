@@ -51,6 +51,15 @@ public class ModernSliderSkin extends SkinBase<Slider> {
 
     private double lastTrackStart = 0.0;
     private double lastTrackLength = 100.0;
+    private double lastLayoutX = 0.0;
+    private double lastLayoutY = 0.0;
+    private double lastLayoutW = 0.0;
+    private double lastLayoutH = 0.0;
+    private boolean hasLayoutBounds = false;
+    private String lastBubbleText = "";
+    private ScaleTransition activeThumbScale;
+    private FadeTransition activeGlowFade;
+    private FadeTransition activeBubbleFade;
 
     private final ChangeListener<Number> valueListener;
     private final ChangeListener<Object> layoutInvalidationListener;
@@ -59,7 +68,9 @@ public class ModernSliderSkin extends SkinBase<Slider> {
         super(control);
 
         track.getStyleClass().add("ms-track");
+        track.setManaged(false);
         fill.getStyleClass().add("ms-fill");
+        fill.setManaged(false);
         zeroLine.getStyleClass().add("ms-zero-line");
         zeroLine.setVisible(false);
         zeroLine.setManaged(false);
@@ -72,6 +83,7 @@ public class ModernSliderSkin extends SkinBase<Slider> {
         thumbGlow.setOpacity(0.0);
 
         thumb.getStyleClass().add("ms-thumb");
+        thumb.setManaged(false);
         thumb.setPrefSize(THUMB_SIZE, THUMB_SIZE);
         thumb.setMaxSize(THUMB_SIZE, THUMB_SIZE);
         thumb.getChildren().add(thumbGlow);
@@ -134,7 +146,7 @@ public class ModernSliderSkin extends SkinBase<Slider> {
             programmaticTweenRequested = false;
             renderedRatioSpring.snapTo(targetRatio);
             FrameClock.getInstance().unregister(springFrameListener);
-            getSkinnable().requestLayout();
+            repositionDynamicParts();
         } else {
             programmaticTweenRequested = false;
             renderedRatioSpring.setTarget(targetRatio);
@@ -148,7 +160,7 @@ public class ModernSliderSkin extends SkinBase<Slider> {
             return;
         }
         boolean active = renderedRatioSpring.step(dt);
-        getSkinnable().requestLayout();
+        repositionDynamicParts();
         if (!active) {
             FrameClock.getInstance().unregister(springFrameListener);
         }
@@ -224,15 +236,23 @@ public class ModernSliderSkin extends SkinBase<Slider> {
             thumbGlow.setOpacity(glowOpacity);
             return;
         }
+        if (activeThumbScale != null) {
+            activeThumbScale.stop();
+        }
         ScaleTransition st = new ScaleTransition(Motion.FAST, thumb);
         st.setToX(targetScale);
         st.setToY(targetScale);
         st.setInterpolator(Motion.DECELERATE);
+        activeThumbScale = st;
         st.play();
 
+        if (activeGlowFade != null) {
+            activeGlowFade.stop();
+        }
         FadeTransition ft = new FadeTransition(Motion.FAST, thumbGlow);
         ft.setToValue(glowOpacity);
         ft.setInterpolator(Motion.DECELERATE);
+        activeGlowFade = ft;
         ft.play();
     }
 
@@ -244,13 +264,18 @@ public class ModernSliderSkin extends SkinBase<Slider> {
         }
         bubbleVisible = target;
         updateBubbleText();
+        repositionDynamicParts();
         if (Motion.isReduceMotion()) {
             bubble.setOpacity(target ? 1.0 : 0.0);
             return;
         }
+        if (activeBubbleFade != null) {
+            activeBubbleFade.stop();
+        }
         FadeTransition ft = new FadeTransition(Motion.FAST, bubble);
         ft.setToValue(target ? 1.0 : 0.0);
         ft.setInterpolator(target ? Motion.DECELERATE : Motion.ACCELERATE);
+        activeBubbleFade = ft;
         ft.play();
     }
 
@@ -262,7 +287,10 @@ public class ModernSliderSkin extends SkinBase<Slider> {
         String text = (s instanceof ModernSlider ms)
                 ? ms.formatValueText(s.getValue())
                 : String.valueOf(Math.round(s.getValue()));
-        bubbleLabel.setText(text);
+        if (!text.equals(lastBubbleText)) {
+            lastBubbleText = text;
+            bubbleLabel.setText(text);
+        }
     }
 
     private void rebuildTicks() {
@@ -299,11 +327,49 @@ public class ModernSliderSkin extends SkinBase<Slider> {
 
     @Override
     protected void layoutChildren(double x, double y, double w, double h) {
+        this.lastLayoutX = x;
+        this.lastLayoutY = y;
+        this.lastLayoutW = w;
+        this.lastLayoutH = h;
+        this.hasLayoutBounds = w > 0.0 && h > 0.0;
+
         Slider s = getSkinnable();
+        boolean vertical = s.getOrientation() == Orientation.VERTICAL;
+        if (!vertical) {
+            double hasTicks = (s.isShowTickMarks() || s.isShowTickLabels()) ? 14.0 : 0.0;
+            double trackStart = x + THUMB_SIZE * 0.5;
+            double trackLen = Math.max(24.0, w - THUMB_SIZE);
+            double cy = snapPositionY(y + (h - hasTicks) * 0.5);
+            lastTrackStart = trackStart;
+            lastTrackLength = trackLen;
+            track.resizeRelocate(trackStart, cy - TRACK_THICKNESS * 0.5, trackLen, TRACK_THICKNESS);
+            layoutTicksHorizontal(trackStart, trackLen, cy + THUMB_SIZE * 0.5 + 2.0, s);
+        } else {
+            boolean showLabels = s.isShowTickLabels();
+            double labelOffset = showLabels ? 26.0 : 0.0;
+            double cx = snapPositionX(x + (w - labelOffset) * 0.5 + labelOffset * 0.5);
+            double trackTop = y + THUMB_SIZE * 0.5;
+            double trackLen = Math.max(24.0, h - THUMB_SIZE);
+            lastTrackStart = trackTop;
+            lastTrackLength = trackLen;
+            track.resizeRelocate(cx - TRACK_THICKNESS * 0.5, trackTop, TRACK_THICKNESS, trackLen);
+            layoutTicksVertical(cx, trackTop, trackLen, s);
+        }
+        repositionDynamicParts();
+    }
+
+    private void repositionDynamicParts() {
+        Slider s = getSkinnable();
+        if (!hasLayoutBounds || s == null) {
+            return;
+        }
+        double x = lastLayoutX;
+        double y = lastLayoutY;
+        double w = lastLayoutW;
+        double h = lastLayoutH;
         boolean vertical = s.getOrientation() == Orientation.VERTICAL;
         boolean rtl = !vertical && s.getEffectiveNodeOrientation() == NodeOrientation.RIGHT_TO_LEFT;
         boolean eqZero = s instanceof ModernSlider ms && ms.isEqCenterZero();
-
         double ratio = renderedRatioSpring.getValue();
 
         if (!vertical) {
@@ -312,10 +378,6 @@ public class ModernSliderSkin extends SkinBase<Slider> {
             double trackLen = Math.max(24.0, w - THUMB_SIZE);
             double cy = snapPositionY(y + (h - hasTicks) * 0.5);
 
-            lastTrackStart = trackStart;
-            lastTrackLength = trackLen;
-
-            track.resizeRelocate(trackStart, cy - TRACK_THICKNESS * 0.5, trackLen, TRACK_THICKNESS);
             double filledLen = ratio * trackLen;
             double fillX = rtl ? (trackStart + trackLen - filledLen) : trackStart;
             fill.resizeRelocate(fillX, cy - TRACK_THICKNESS * 0.5, filledLen, TRACK_THICKNESS);
@@ -324,26 +386,21 @@ public class ModernSliderSkin extends SkinBase<Slider> {
             double thumbX = snapPositionX(visualPos - THUMB_SIZE * 0.5);
             double thumbY = snapPositionY(cy - THUMB_SIZE * 0.5);
             thumb.resizeRelocate(thumbX, thumbY, THUMB_SIZE, THUMB_SIZE);
-
             zeroLine.setVisible(false);
-            layoutTicksHorizontal(trackStart, trackLen, cy + THUMB_SIZE * 0.5 + 2.0, s);
 
-            double bw = Math.max(36.0, bubbleLabel.prefWidth(-1) + 14.0);
-            double bh = 22.0;
-            double bx = Math.max(0.0, Math.min(x + w - bw, visualPos - bw * 0.5));
-            double by = thumbY - bh - 6.0;
-            bubble.resizeRelocate(bx, by, bw, bh);
+            if (bubbleVisible || bubble.getOpacity() > 0.005) {
+                double bw = Math.max(36.0, bubbleLabel.prefWidth(-1) + 14.0);
+                double bh = 22.0;
+                double bx = Math.max(0.0, Math.min(x + w - bw, visualPos - bw * 0.5));
+                double by = thumbY - bh - 6.0;
+                bubble.resizeRelocate(bx, by, bw, bh);
+            }
         } else {
             boolean showLabels = s.isShowTickLabels();
             double labelOffset = showLabels ? 26.0 : 0.0;
             double cx = snapPositionX(x + (w - labelOffset) * 0.5 + labelOffset * 0.5);
             double trackTop = y + THUMB_SIZE * 0.5;
             double trackLen = Math.max(24.0, h - THUMB_SIZE);
-
-            lastTrackStart = trackTop;
-            lastTrackLength = trackLen;
-
-            track.resizeRelocate(cx - TRACK_THICKNESS * 0.5, trackTop, TRACK_THICKNESS, trackLen);
 
             double thumbCenterY = trackTop + (1.0 - ratio) * trackLen;
             if (eqZero) {
@@ -366,11 +423,11 @@ public class ModernSliderSkin extends SkinBase<Slider> {
             double thumbY = snapPositionY(thumbCenterY - THUMB_SIZE * 0.5);
             thumb.resizeRelocate(thumbX, thumbY, THUMB_SIZE, THUMB_SIZE);
 
-            layoutTicksVertical(cx, trackTop, trackLen, s);
-
-            double bw = Math.max(38.0, bubbleLabel.prefWidth(-1) + 14.0);
-            double bh = 22.0;
-            bubble.resizeRelocate(thumbX + THUMB_SIZE + 8.0, thumbCenterY - bh * 0.5, bw, bh);
+            if (bubbleVisible || bubble.getOpacity() > 0.005) {
+                double bw = Math.max(38.0, bubbleLabel.prefWidth(-1) + 14.0);
+                double bh = 22.0;
+                bubble.resizeRelocate(thumbX + THUMB_SIZE + 8.0, thumbCenterY - bh * 0.5, bw, bh);
+            }
         }
     }
 

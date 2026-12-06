@@ -85,11 +85,16 @@ public class DayPulseApp extends Application {
         if (scene == null) {
             return;
         }
-        scene.getStylesheets().setAll(
-                requireStylesheet(mode.getStylesheetPath()),
-                requireStylesheet("/css/base.css"),
-                requireStylesheet("/css/components.css")
-        );
+        String themeUrl = requireStylesheet(mode.getStylesheetPath());
+        if (scene.getStylesheets().size() == 3) {
+            scene.getStylesheets().set(0, themeUrl);
+        } else {
+            scene.getStylesheets().setAll(
+                    themeUrl,
+                    requireStylesheet("/css/base.css"),
+                    requireStylesheet("/css/components.css")
+            );
+        }
     }
 
     private String requireStylesheet(String path) {

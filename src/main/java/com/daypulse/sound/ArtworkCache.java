@@ -95,7 +95,7 @@ public class ArtworkCache {
      */
     public Optional<Image> loadThumbnail(String artworkUrl, double targetSize) {
         Optional<byte[]> bytes = fetchBytes(artworkUrl);
-        if (bytes.isEmpty()) {
+        if (bytes.isEmpty() || !isSupportedImageFormat(bytes.get())) {
             return Optional.empty();
         }
         Image image = new Image(new ByteArrayInputStream(bytes.get()), targetSize, targetSize, true, true);
@@ -146,10 +146,27 @@ public class ArtworkCache {
         if (data == null || data.length == 0 || data.length > MAX_IMAGE_BYTES) {
             return false;
         }
-        String head = new String(data, 0, Math.min(32, data.length), StandardCharsets.UTF_8)
-                .trim()
-                .toLowerCase(java.util.Locale.ROOT);
-        return !(head.startsWith("<html") || head.startsWith("<!doctype"));
+        return isSupportedImageFormat(data);
+    }
+
+    private static boolean isSupportedImageFormat(byte[] d) {
+        if (d == null || d.length < 4) {
+            return false;
+        }
+        // PNG: 89 50 4E 47
+        if ((d[0] & 0xFF) == 0x89 && d[1] == 0x50 && d[2] == 0x4E && d[3] == 0x47) {
+            return true;
+        }
+        // JPEG: FF D8 FF
+        if ((d[0] & 0xFF) == 0xFF && (d[1] & 0xFF) == 0xD8 && (d[2] & 0xFF) == 0xFF) {
+            return true;
+        }
+        // GIF: 47 49 46 38
+        if (d[0] == 0x47 && d[1] == 0x49 && d[2] == 0x46 && d[3] == 0x38) {
+            return true;
+        }
+        // BMP: 42 4D
+        return d[0] == 0x42 && d[1] == 0x4D;
     }
 
     private static String sha256(String value) {

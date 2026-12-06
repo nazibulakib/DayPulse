@@ -28,7 +28,6 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
-import javafx.scene.shape.Rectangle;
 import javafx.scene.web.WebView;
 import javafx.stage.FileChooser;
 import javafx.util.Duration;
@@ -67,6 +66,7 @@ public class DigestOverlay extends StackPane {
     private final Motion.SpringValue drawerXSpring = new Motion.SpringValue(DRAWER_WIDTH, 24.0);
     private final FrameClock.FrameListener drawerFrameListener = this::onDrawerSpringTick;
     private boolean drawerAnimating = false;
+    private boolean pendingRenderOnSettle = false;
     private FadeTransition activeScrimFade;
     private Motion.HeavyHandle activeHeavy;
 
@@ -86,16 +86,11 @@ public class DigestOverlay extends StackPane {
         setPickOnBounds(true);
         setMinSize(0, 0);
 
-        Rectangle clip = new Rectangle();
-        clip.widthProperty().bind(widthProperty());
-        clip.heightProperty().bind(heightProperty());
-        setClip(clip);
-
         scrim.getStyleClass().add("scrim");
         scrim.setOpacity(0.0);
         scrim.setOnMouseClicked(e -> close());
 
-        drawer.getStyleClass().addAll("digest-drawer", "elevation-3");
+        drawer.getStyleClass().addAll("digest-drawer");
         drawer.setPrefWidth(DRAWER_WIDTH);
         drawer.setMaxWidth(DRAWER_WIDTH);
         drawer.setMinSize(360, 0);
@@ -149,6 +144,17 @@ public class DigestOverlay extends StackPane {
         return header;
     }
 
+    /**
+     * Pre-initializes the embedded WebView engine before the user first opens the drawer
+     * so initial slide-over latency remains within the 16 ms frame budget.
+     */
+    public void prewarm() {
+        if (webView == null) {
+            ensureWebView();
+            renderDigestContent();
+        }
+    }
+
     public boolean isOpen() {
         return open;
     }
@@ -185,7 +191,6 @@ public class DigestOverlay extends StackPane {
         }
         open = true;
         ensureWebView();
-        renderDigestContent();
 
         setVisible(true);
         setManaged(true);
@@ -195,7 +200,14 @@ public class DigestOverlay extends StackPane {
         if (activeScrimFade != null) {
             activeScrimFade.stop();
         }
-        Motion.enableSpeedCache(drawer);
+
+        boolean needsDeferredWebRender = !reduce && !latestRenderedHtml.isEmpty();
+        if (needsDeferredWebRender) {
+            pendingRenderOnSettle = true;
+        } else {
+            pendingRenderOnSettle = false;
+            renderDigestContent();
+        }
 
         Duration scrimDur = reduce ? Motion.INSTANT : Motion.BASE;
         FadeTransition fadeScrim = new FadeTransition(scrimDur, scrim);
@@ -215,7 +227,6 @@ public class DigestOverlay extends StackPane {
             FadeTransition fadeDrawer = new FadeTransition(Motion.INSTANT, drawer);
             fadeDrawer.setToValue(1.0);
             fadeDrawer.setInterpolator(Motion.DECELERATE);
-            fadeDrawer.setOnFinished(e -> Motion.clearSpeedCache(drawer));
             fadeDrawer.play();
         } else {
             drawer.setOpacity(1.0);
@@ -236,7 +247,6 @@ public class DigestOverlay extends StackPane {
         if (activeScrimFade != null) {
             activeScrimFade.stop();
         }
-        Motion.enableSpeedCache(drawer);
 
         FadeTransition fadeScrim = new FadeTransition(reduce ? Motion.INSTANT : Motion.FAST, scrim);
         fadeScrim.setFromValue(scrim.getOpacity());
@@ -282,17 +292,19 @@ public class DigestOverlay extends StackPane {
         drawer.setTranslateX(drawerXSpring.getValue());
         if (!moving) {
             stopDrawerSpring();
-            Motion.clearSpeedCache(drawer);
             if (!open) {
                 finishClose();
             } else {
                 drawer.setTranslateX(0.0);
+                if (pendingRenderOnSettle) {
+                    pendingRenderOnSettle = false;
+                    renderDigestContent();
+                }
             }
         }
     }
 
     private void finishClose() {
-        Motion.clearSpeedCache(drawer);
         setVisible(false);
         setManaged(false);
         drawer.setOpacity(1.0);
@@ -327,8 +339,12 @@ public class DigestOverlay extends StackPane {
     }
 
     private void renderDigestContent() {
-        this.latestRenderedHtml = buildCurrentHtml();
-        webView.getEngine().loadContent(latestRenderedHtml);
+        String html = buildCurrentHtml();
+        if (html.equals(latestRenderedHtml)) {
+            return;
+        }
+        this.latestRenderedHtml = html;
+        webView.getEngine().loadContent(html);
     }
 
     private void exportHtmlToFile() {
