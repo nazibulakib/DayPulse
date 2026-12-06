@@ -3,7 +3,6 @@ package com.daypulse.ui;
 import com.daypulse.core.ThemeMode;
 import com.daypulse.sound.PlayerState;
 import com.daypulse.sound.Station;
-import javafx.animation.AnimationTimer;
 import javafx.geometry.VPos;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
@@ -35,11 +34,30 @@ public class TuningDialCanvas extends StackPane {
     private static final Color NEEDLE_LIGHT = Color.web("#BE185D");
     private static final Color PILL_BG_DARK = Color.rgb(244, 114, 182, 0.22);
     private static final Color PILL_BG_LIGHT = Color.rgb(190, 24, 93, 0.14);
+    private static final int SHIMMER_STEPS = 24;
+    private static final LinearGradient[] SHIMMER_DARK = buildShimmerCache(NEEDLE_DARK);
+    private static final LinearGradient[] SHIMMER_LIGHT = buildShimmerCache(NEEDLE_LIGHT);
     private static final Font DIAL_FONT = Font.font("Inter", 10.5);
     private static final Font PILL_FONT = Font.font("Inter", 10.5);
 
+    private static LinearGradient[] buildShimmerCache(Color needleColor) {
+        LinearGradient[] out = new LinearGradient[SHIMMER_STEPS + 1];
+        Color peak = Color.color(needleColor.getRed(), needleColor.getGreen(), needleColor.getBlue(), 0.20);
+        for (int i = 0; i <= SHIMMER_STEPS; i++) {
+            double pos = (i / (double) SHIMMER_STEPS) * 1.4 - 0.2;
+            out[i] = new LinearGradient(
+                    Math.max(0.0, pos - 0.18), 0,
+                    Math.min(1.0, pos + 0.18), 0,
+                    true, CycleMethod.NO_CYCLE,
+                    new Stop(0.0, Color.TRANSPARENT),
+                    new Stop(0.5, peak),
+                    new Stop(1.0, Color.TRANSPARENT));
+        }
+        return out;
+    }
+
     private final Canvas canvas = new Canvas(420, 52);
-    private final AnimationTimer timer;
+    private final FrameClock.FrameListener frameListener = this::onFrameTick;
 
     private double currentMhz = 94.5;
     private double targetMhz = 94.5;
@@ -47,7 +65,6 @@ public class TuningDialCanvas extends StackPane {
     private boolean reduceMotion = false;
     private ThemeMode themeMode = ThemeMode.DARK;
     private double shimmerPhase = 0.0;
-    private long lastNanos = 0L;
     private boolean activeVisible = false;
 
     public TuningDialCanvas() {
@@ -61,42 +78,35 @@ public class TuningDialCanvas extends StackPane {
             canvas.setHeight(52);
             draw();
         });
+    }
 
-        timer = new AnimationTimer() {
-            @Override
-            public void handle(long now) {
-                double dt = lastNanos == 0L ? 0.016 : Math.min(0.05, (now - lastNanos) / 1_000_000_000.0);
-                lastNanos = now;
-
-                boolean moving = Math.abs(targetMhz - currentMhz) > 0.02;
-                if (moving) {
-                    currentMhz += (targetMhz - currentMhz) * Math.min(1.0, dt * 10.0);
-                } else {
-                    currentMhz = targetMhz;
-                }
-                if (buffering) {
-                    shimmerPhase = (shimmerPhase + dt * 1.4) % 1.4;
-                }
-                draw();
-                if (!moving && !buffering) {
-                    stop();
-                }
-            }
-        };
+    private void onFrameTick(double dt, long nowNanos) {
+        boolean moving = Math.abs(targetMhz - currentMhz) > 0.02;
+        if (moving) {
+            currentMhz += (targetMhz - currentMhz) * Math.min(1.0, dt * 10.0);
+        } else {
+            currentMhz = targetMhz;
+        }
+        if (buffering) {
+            shimmerPhase = (shimmerPhase + dt * 1.4) % 1.4;
+        }
+        draw();
+        if (!moving && !buffering) {
+            FrameClock.getInstance().unregister(frameListener);
+        }
     }
 
     public void startAnimation() {
         activeVisible = true;
         if (!reduceMotion && (Math.abs(targetMhz - currentMhz) > 0.02 || buffering)) {
-            lastNanos = 0L;
-            timer.start();
+            FrameClock.getInstance().register(frameListener);
         }
         draw();
     }
 
     public void stopAnimation() {
         activeVisible = false;
-        timer.stop();
+        FrameClock.getInstance().unregister(frameListener);
     }
 
     public void updateState(Station station, PlayerState state, boolean reduceMotion, ThemeMode themeMode) {
@@ -107,13 +117,12 @@ public class TuningDialCanvas extends StackPane {
 
         if (reduceMotion) {
             this.currentMhz = this.targetMhz;
-            timer.stop();
+            FrameClock.getInstance().unregister(frameListener);
             draw();
             return;
         }
         if (activeVisible && (Math.abs(targetMhz - currentMhz) > 0.02 || buffering)) {
-            lastNanos = 0L;
-            timer.start();
+            FrameClock.getInstance().register(frameListener);
         }
         draw();
     }
@@ -136,15 +145,8 @@ public class TuningDialCanvas extends StackPane {
         double usableW = Math.max(40.0, w - padX * 2);
 
         if (buffering && !reduceMotion) {
-            double pos = shimmerPhase - 0.2;
-            LinearGradient shimmer = new LinearGradient(
-                    Math.max(0.0, pos - 0.18), 0,
-                    Math.min(1.0, pos + 0.18), 0,
-                    true, CycleMethod.NO_CYCLE,
-                    new Stop(0.0, Color.TRANSPARENT),
-                    new Stop(0.5, Color.color(needleColor.getRed(), needleColor.getGreen(), needleColor.getBlue(), 0.20)),
-                    new Stop(1.0, Color.TRANSPARENT));
-            gc.setFill(shimmer);
+            int bucket = Math.min(SHIMMER_STEPS, Math.max(0, (int) Math.round((shimmerPhase / 1.4) * SHIMMER_STEPS)));
+            gc.setFill(dark ? SHIMMER_DARK[bucket] : SHIMMER_LIGHT[bucket]);
             gc.fillRoundRect(0, 2, w, h - 4, 12, 12);
         }
 

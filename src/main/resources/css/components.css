@@ -416,3 +416,26 @@
     -fx-background-color: -dp-rose-soft;
     -fx-text-fill: -dp-text;
 }
+
+/* Dev Performance HUD */
+.perf-hud {
+    -fx-background-color: -dp-bg-elevated;
+    -fx-background-radius: 16px;
+    -fx-border-color: -dp-accent-blue;
+    -fx-border-width: 1px;
+    -fx-border-radius: 16px;
+    -fx-effect: dropshadow(gaussian, -dp-shadow-md, 16, 0.0, 0, 4);
+}
+
+.perf-hud-danger {
+    -fx-border-color: -dp-accent-coral;
+    -fx-border-width: 1.5px;
+}
+
+.perf-hud-warn {
+    -fx-background-color: -dp-coral-soft;
+    -fx-text-fill: -dp-accent-coral;
+    -fx-font-weight: bold;
+    -fx-background-radius: 10px;
+    -fx-padding: 6px 10px;
+}

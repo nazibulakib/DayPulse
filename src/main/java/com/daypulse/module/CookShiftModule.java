@@ -16,12 +16,12 @@ import com.daypulse.core.DayPulseModule;
 import com.daypulse.core.DigestSection;
 import com.daypulse.ui.Card;
 import com.daypulse.ui.Chip;
+import com.daypulse.ui.FrameClock;
 import com.daypulse.ui.Icons;
 import com.daypulse.ui.MotionTokens;
 import com.daypulse.ui.TimelineCanvas;
 import com.daypulse.util.TimeUtil;
 import com.daypulse.web.HtmlEscape;
-import javafx.animation.AnimationTimer;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.concurrent.Task;
@@ -72,7 +72,8 @@ public class CookShiftModule extends DayPulseModule {
     private final TimelineCanvas timelineCanvas = new TimelineCanvas();
     private final List<Recipe> timelineDishes = new ArrayList<>();
 
-    private AnimationTimer timelineTimer;
+    private FrameClock.FrameListener timelineListener;
+    private boolean moduleVisible = false;
     private long lastTickSecMark = -1L;
     private LocalTime timelineStartClock = LocalTime.now();
     private AudioClip chimeClip;
@@ -174,17 +175,17 @@ public class CookShiftModule extends DayPulseModule {
 
     @Override
     public void onShow() {
-        if (timelineTimer != null) {
+        moduleVisible = true;
+        if (timelineListener != null && timelineRunner.isRunning()) {
             lastTickSecMark = -1L;
-            timelineTimer.start();
+            FrameClock.getInstance().register(timelineListener);
         }
     }
 
     @Override
     public void onHide() {
-        if (timelineTimer != null) {
-            timelineTimer.stop();
-        }
+        moduleVisible = false;
+        FrameClock.getInstance().unregister(timelineListener);
         cancelActiveFetch();
     }
 
@@ -907,6 +908,7 @@ public class CookShiftModule extends DayPulseModule {
         if (timelineRunner.isRunning()) {
             timelineRunner.pause();
             timelineStartBtn.setText("Resume Timeline");
+            FrameClock.getInstance().unregister(timelineListener);
         } else {
             if (timelineRunner.currentElapsedSeconds() == 0) {
                 timelineStartClock = TimeUtil.nowInZone(
@@ -914,6 +916,9 @@ public class CookShiftModule extends DayPulseModule {
             }
             timelineRunner.startOrResume();
             timelineStartBtn.setText("Pause");
+            if (moduleVisible && timelineListener != null) {
+                FrameClock.getInstance().register(timelineListener);
+            }
             processTimelineTick();
         }
         updateTimelineUi();
@@ -930,18 +935,16 @@ public class CookShiftModule extends DayPulseModule {
     }
 
     private void setupTimelineLoop() {
-        timelineTimer = new AnimationTimer() {
-            @Override
-            public void handle(long now) {
-                if (!timelineRunner.isRunning()) {
-                    return;
-                }
-                long elapsed = timelineRunner.currentElapsedSeconds();
-                if (elapsed != lastTickSecMark) {
-                    lastTickSecMark = elapsed;
-                    processTimelineTick();
-                    updateTimelineUi();
-                }
+        timelineListener = (dt, nowNanos) -> {
+            if (!timelineRunner.isRunning()) {
+                FrameClock.getInstance().unregister(this.timelineListener);
+                return;
+            }
+            long elapsed = timelineRunner.currentElapsedSeconds();
+            if (elapsed != lastTickSecMark) {
+                lastTickSecMark = elapsed;
+                processTimelineTick();
+                updateTimelineUi();
             }
         };
     }

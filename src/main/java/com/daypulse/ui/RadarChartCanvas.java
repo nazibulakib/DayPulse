@@ -2,7 +2,6 @@ package com.daypulse.ui;
 
 import com.daypulse.core.ThemeMode;
 import com.daypulse.read.AnalysisAxis;
-import javafx.animation.AnimationTimer;
 import javafx.geometry.VPos;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
@@ -27,23 +26,48 @@ public class RadarChartCanvas extends Canvas {
 
     private static final double[] RINGS = { 0.25, 0.50, 0.75, 1.00 };
     private static final double MORPH_SECONDS = 0.38;
+    private static final Color GRID_DARK = Color.rgb(255, 255, 255, 0.14);
+    private static final Color GRID_LIGHT = Color.rgb(15, 23, 42, 0.14);
+    private static final Color LABEL_DARK = Color.rgb(236, 240, 250, 0.88);
+    private static final Color LABEL_LIGHT = Color.rgb(30, 41, 59, 0.90);
+    private static final Color ACCENT_DARK = Color.web("#60A5FA");
+    private static final Color ACCENT_LIGHT = Color.web("#2563EB");
+    private static final Color FILL_DARK = Color.rgb(96, 165, 250, 0.30);
+    private static final Color FILL_LIGHT = Color.rgb(37, 99, 235, 0.22);
+    private static final Color SELECTED_COLOR = Color.web("#F59E0B");
+    private static final Font LABEL_FONT = Font.font("Inter", FontWeight.SEMI_BOLD, 10.5);
 
     private List<AnalysisAxis.AxisResult> axes = List.of();
-    private double[] startValues = new double[5];
-    private double[] currentValues = new double[5];
-    private double[] targetValues = new double[5];
+    private final double[] startValues = new double[5];
+    private final double[] currentValues = new double[5];
+    private final double[] targetValues = new double[5];
+    private final double[] ringXs = new double[5];
+    private final double[] ringYs = new double[5];
+    private final double[] polyXs = new double[5];
+    private final double[] polyYs = new double[5];
     private double animElapsed = MORPH_SECONDS;
-    private long lastNanos = 0L;
     private ThemeMode themeMode = ThemeMode.DARK;
     private String selectedAxisId = "";
     private Consumer<AnalysisAxis.AxisResult> onAxisSelected;
     private final List<VertexHit> hitVertices = new ArrayList<>();
-    private AnimationTimer morphTimer;
+    private final FrameClock.FrameListener frameListener = this::onMorphTick;
 
     public RadarChartCanvas() {
         super(310, 250);
         setOnMouseClicked(this::handleClick);
-        setupTimer();
+    }
+
+    private void onMorphTick(double dt, long nowNanos) {
+        animElapsed = Math.min(MORPH_SECONDS, animElapsed + dt);
+        double t = animElapsed / MORPH_SECONDS;
+        double eased = 1.0 - Math.pow(1.0 - t, 3);
+        for (int i = 0; i < 5; i++) {
+            currentValues[i] = startValues[i] + (targetValues[i] - startValues[i]) * eased;
+        }
+        redraw();
+        if (animElapsed >= MORPH_SECONDS) {
+            FrameClock.getInstance().unregister(frameListener);
+        }
     }
 
     public void setOnAxisSelected(Consumer<AnalysisAxis.AxisResult> handler) {
@@ -66,39 +90,16 @@ public class RadarChartCanvas extends Canvas {
         if (reduceMotion) {
             System.arraycopy(targetValues, 0, currentValues, 0, 5);
             animElapsed = MORPH_SECONDS;
-            morphTimer.stop();
+            FrameClock.getInstance().unregister(frameListener);
             redraw();
         } else {
             animElapsed = 0.0;
-            lastNanos = 0L;
-            morphTimer.start();
+            FrameClock.getInstance().register(frameListener);
         }
     }
 
     public void stopAnimation() {
-        if (morphTimer != null) {
-            morphTimer.stop();
-        }
-    }
-
-    private void setupTimer() {
-        morphTimer = new AnimationTimer() {
-            @Override
-            public void handle(long now) {
-                double dt = lastNanos == 0L ? 0.016 : Math.min(0.05, (now - lastNanos) / 1_000_000_000.0);
-                lastNanos = now;
-                animElapsed = Math.min(MORPH_SECONDS, animElapsed + dt);
-                double t = animElapsed / MORPH_SECONDS;
-                double eased = 1.0 - Math.pow(1.0 - t, 3);
-                for (int i = 0; i < 5; i++) {
-                    currentValues[i] = startValues[i] + (targetValues[i] - startValues[i]) * eased;
-                }
-                redraw();
-                if (animElapsed >= MORPH_SECONDS) {
-                    stop();
-                }
-            }
-        };
+        FrameClock.getInstance().unregister(frameListener);
     }
 
     public void redraw() {
@@ -112,17 +113,14 @@ public class RadarChartCanvas extends Canvas {
         hitVertices.clear();
 
         boolean dark = themeMode == ThemeMode.DARK;
-        Color gridStroke = dark ? Color.rgb(255, 255, 255, 0.14) : Color.rgb(15, 23, 42, 0.14);
-        Color labelColor = dark ? Color.rgb(236, 240, 250, 0.88) : Color.rgb(30, 41, 59, 0.90);
-        Color accent = dark ? Color.web("#60A5FA") : Color.web("#2563EB");
+        Color gridStroke = dark ? GRID_DARK : GRID_LIGHT;
+        Color labelColor = dark ? LABEL_DARK : LABEL_LIGHT;
+        Color accent = dark ? ACCENT_DARK : ACCENT_LIGHT;
 
         double cx = w / 2.0;
         double cy = h / 2.0 + 4;
         double radius = Math.min(w, h) * 0.31;
-        int n = axes.isEmpty() ? 5 : axes.size();
-
-        double[] xs = new double[n];
-        double[] ys = new double[n];
+        int n = Math.min(5, axes.isEmpty() ? 5 : axes.size());
 
         // Rings
         gc.setStroke(gridStroke);
@@ -130,14 +128,14 @@ public class RadarChartCanvas extends Canvas {
         for (double ring : RINGS) {
             for (int i = 0; i < n; i++) {
                 double angle = -Math.PI / 2.0 + (2.0 * Math.PI * i / n);
-                xs[i] = cx + Math.cos(angle) * radius * ring;
-                ys[i] = cy + Math.sin(angle) * radius * ring;
+                ringXs[i] = cx + Math.cos(angle) * radius * ring;
+                ringYs[i] = cy + Math.sin(angle) * radius * ring;
             }
-            gc.strokePolygon(xs, ys, n);
+            gc.strokePolygon(ringXs, ringYs, n);
         }
 
         // Spokes & clickable labels
-        gc.setFont(Font.font("Inter", FontWeight.SEMI_BOLD, 10.5));
+        gc.setFont(LABEL_FONT);
         for (int i = 0; i < n; i++) {
             double angle = -Math.PI / 2.0 + (2.0 * Math.PI * i / n);
             double vx = cx + Math.cos(angle) * radius;
@@ -152,7 +150,7 @@ public class RadarChartCanvas extends Canvas {
                 hitVertices.add(new VertexHit(lx, ly, ax));
 
                 boolean sel = ax.axisId().equals(selectedAxisId);
-                gc.setFill(sel ? Color.web("#F59E0B") : labelColor);
+                gc.setFill(sel ? SELECTED_COLOR : labelColor);
                 gc.setTextAlign(TextAlignment.CENTER);
                 gc.setTextBaseline(VPos.CENTER);
                 String shortLbl = shortLabel(ax.displayName()) + " " + Math.round(ax.score());
@@ -165,27 +163,25 @@ public class RadarChartCanvas extends Canvas {
         }
 
         // Data polygon
-        double[] pxs = new double[n];
-        double[] pys = new double[n];
         for (int i = 0; i < n; i++) {
             double angle = -Math.PI / 2.0 + (2.0 * Math.PI * i / n);
             double val = Math.max(0.06, currentValues[i]);
-            pxs[i] = cx + Math.cos(angle) * radius * val;
-            pys[i] = cy + Math.sin(angle) * radius * val;
+            polyXs[i] = cx + Math.cos(angle) * radius * val;
+            polyYs[i] = cy + Math.sin(angle) * radius * val;
         }
 
-        gc.setFill(Color.color(accent.getRed(), accent.getGreen(), accent.getBlue(), dark ? 0.30 : 0.22));
-        gc.fillPolygon(pxs, pys, n);
+        gc.setFill(dark ? FILL_DARK : FILL_LIGHT);
+        gc.fillPolygon(polyXs, polyYs, n);
         gc.setStroke(accent);
         gc.setLineWidth(2.0);
-        gc.strokePolygon(pxs, pys, n);
+        gc.strokePolygon(polyXs, polyYs, n);
 
         // Dots
         for (int i = 0; i < n; i++) {
             boolean sel = axes.get(i).axisId().equals(selectedAxisId);
-            gc.setFill(sel ? Color.web("#F59E0B") : accent);
-            gc.fillOval(pxs[i] - 4, pys[i] - 4, 8, 8);
-            hitVertices.add(new VertexHit(pxs[i], pys[i], axes.get(i)));
+            gc.setFill(sel ? SELECTED_COLOR : accent);
+            gc.fillOval(polyXs[i] - 4, polyYs[i] - 4, 8, 8);
+            hitVertices.add(new VertexHit(polyXs[i], polyYs[i], axes.get(i)));
         }
     }
 

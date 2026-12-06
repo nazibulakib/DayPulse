@@ -233,25 +233,32 @@ public class MiniPlayer extends VBox {
     }
 
     private void animateVisibility(boolean show, boolean reduceMotion) {
-        Duration dur = reduceMotion ? Duration.millis(60) : MotionTokens.FAST;
+        boolean reduced = reduceMotion || Motion.isReduceMotion();
+        Duration dur = reduced ? Motion.INSTANT : Motion.FAST;
+        Motion.enableSpeedCache(this);
         if (show) {
             setVisible(true);
             setManaged(true);
             FadeTransition ft = new FadeTransition(dur, this);
             ft.setToValue(1.0);
-            if (!reduceMotion) {
+            ft.setInterpolator(Motion.DECELERATE);
+            if (!reduced) {
                 setTranslateY(14);
                 TranslateTransition tt = new TranslateTransition(dur, this);
                 tt.setToY(0);
+                tt.setInterpolator(Motion.DECELERATE);
                 tt.play();
             } else {
                 setTranslateY(0);
             }
+            ft.setOnFinished(e -> Motion.clearSpeedCache(this));
             ft.play();
         } else {
             FadeTransition ft = new FadeTransition(dur, this);
             ft.setToValue(0.0);
+            ft.setInterpolator(Motion.ACCELERATE);
             ft.setOnFinished(e -> {
+                Motion.clearSpeedCache(this);
                 if (!visibleState) {
                     setVisible(false);
                     setManaged(false);

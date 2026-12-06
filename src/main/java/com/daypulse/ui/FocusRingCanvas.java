@@ -2,7 +2,6 @@ package com.daypulse.ui;
 
 import com.daypulse.core.ThemeMode;
 import com.daypulse.vitality.FocusPhase;
-import javafx.animation.AnimationTimer;
 import javafx.geometry.VPos;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
@@ -43,9 +42,28 @@ public class FocusRingCanvas extends StackPane {
     private boolean reduceMotion = false;
     private ThemeMode themeMode = ThemeMode.DARK;
 
+    private static final int HALO_BUCKETS = 20;
+    private static final RadialGradient[] BREAK_DARK_HALOS = buildHaloCache(BREAK_DARK);
+    private static final RadialGradient[] BREAK_LIGHT_HALOS = buildHaloCache(BREAK_LIGHT);
+    private static final RadialGradient[] FOCUS_DARK_HALOS = buildHaloCache(FOCUS_DARK);
+    private static final RadialGradient[] FOCUS_LIGHT_HALOS = buildHaloCache(FOCUS_LIGHT);
+
+    private static RadialGradient[] buildHaloCache(Color accent) {
+        RadialGradient[] cache = new RadialGradient[HALO_BUCKETS + 1];
+        for (int i = 0; i <= HALO_BUCKETS; i++) {
+            double alpha = (i / (double) HALO_BUCKETS) * 0.24;
+            cache[i] = new RadialGradient(
+                    0, 0, 0.5, 0.5, 0.5, true, javafx.scene.paint.CycleMethod.NO_CYCLE,
+                    new Stop(0.0, Color.color(accent.getRed(), accent.getGreen(), accent.getBlue(), alpha)),
+                    new Stop(0.7, Color.color(accent.getRed(), accent.getGreen(), accent.getBlue(), alpha * 0.35)),
+                    new Stop(1.0, Color.TRANSPARENT));
+        }
+        return cache;
+    }
+
     private double breathPhase = 0.0;
-    private long lastNanos = 0L;
-    private final AnimationTimer timer;
+    private boolean visibleActive = false;
+    private final FrameClock.FrameListener frameListener;
 
     public FocusRingCanvas() {
         setMinSize(216, 216);
@@ -53,30 +71,26 @@ public class FocusRingCanvas extends StackPane {
         setMaxSize(216, 216);
         getChildren().add(canvas);
 
-        timer = new AnimationTimer() {
-            @Override
-            public void handle(long now) {
-                if (reduceMotion) {
-                    return;
-                }
-                double dt = lastNanos == 0L ? 0.016 : Math.min(0.05, (now - lastNanos) / 1_000_000_000.0);
-                lastNanos = now;
-                breathPhase += dt * (running ? 1.55 : 0.85);
-                draw();
+        frameListener = (dt, nowNanos) -> {
+            if (reduceMotion) {
+                return;
             }
+            breathPhase += dt * (running ? 1.55 : 0.85);
+            draw();
         };
     }
 
     public void startAnimation() {
+        visibleActive = true;
         if (!reduceMotion) {
-            lastNanos = 0L;
-            timer.start();
+            FrameClock.getInstance().register(frameListener);
         }
         draw();
     }
 
     public void stopAnimation() {
-        timer.stop();
+        visibleActive = false;
+        FrameClock.getInstance().unregister(frameListener);
     }
 
     public void update(
@@ -93,7 +107,9 @@ public class FocusRingCanvas extends StackPane {
         this.reduceMotion = reduceMotion;
         this.themeMode = themeMode != null ? themeMode : ThemeMode.DARK;
         if (reduceMotion) {
-            timer.stop();
+            FrameClock.getInstance().unregister(frameListener);
+        } else if (visibleActive) {
+            FrameClock.getInstance().register(frameListener);
         }
         draw();
     }
@@ -118,13 +134,12 @@ public class FocusRingCanvas extends StackPane {
         double breath = reduceMotion ? 0.5 : (0.5 + 0.5 * Math.sin(breathPhase));
         double haloRadius = 88.0 + (running && !reduceMotion ? breath * 14.0 : 4.0);
         double haloAlpha = (running ? 0.24 : 0.10) * (reduceMotion ? 0.65 : (0.65 + 0.35 * breath));
+        int bucket = Math.min(HALO_BUCKETS, Math.max(0, (int) Math.round((haloAlpha / 0.24) * HALO_BUCKETS)));
+        RadialGradient[] palette = phase.isBreak()
+                ? (dark ? BREAK_DARK_HALOS : BREAK_LIGHT_HALOS)
+                : (dark ? FOCUS_DARK_HALOS : FOCUS_LIGHT_HALOS);
 
-        RadialGradient glow = new RadialGradient(
-                0, 0, cx, cy, haloRadius, false, javafx.scene.paint.CycleMethod.NO_CYCLE,
-                new Stop(0.0, Color.color(ringAccent.getRed(), ringAccent.getGreen(), ringAccent.getBlue(), haloAlpha)),
-                new Stop(0.7, Color.color(ringAccent.getRed(), ringAccent.getGreen(), ringAccent.getBlue(), haloAlpha * 0.35)),
-                new Stop(1.0, Color.TRANSPARENT));
-        gc.setFill(glow);
+        gc.setFill(palette[bucket]);
         gc.fillOval(cx - haloRadius, cy - haloRadius, haloRadius * 2, haloRadius * 2);
 
         double radius = 78.0;

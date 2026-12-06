@@ -9,20 +9,21 @@ import javafx.scene.Node;
 import javafx.util.Duration;
 
 /**
- * Motion constants and reusable animation helpers for DayPulse.
+ * Motion constants and reusable animation helpers delegating to {@link Motion}.
  * All helpers respect the global {@code reduceMotion} accessibility preference.
  */
 public final class MotionTokens {
 
-    public static final Duration FAST = Duration.millis(150);
-    public static final Duration BASE = Duration.millis(300);
-    public static final Duration SLOW = Duration.millis(600);
-    public static final Duration THEME_CROSSFADE = Duration.millis(1500);
+    public static final Duration INSTANT = Motion.INSTANT;
+    public static final Duration FAST = Motion.FAST;
+    public static final Duration BASE = Motion.BASE;
+    public static final Duration SLOW = Motion.SLOW;
+    public static final Duration THEME_CROSSFADE = Motion.THEME_CROSSFADE;
     public static final double PARALLAX_SLIDE_PX = 24.0;
     public static final double PRESS_SCALE = 0.97;
 
-    public static final Interpolator EASE_OUT = Interpolator.EASE_OUT;
-    public static final Interpolator EASE_BOTH = Interpolator.EASE_BOTH;
+    public static final Interpolator EASE_OUT = Motion.DECELERATE;
+    public static final Interpolator EASE_BOTH = Motion.EMPHASIZED;
 
     private MotionTokens() {
     }
@@ -35,7 +36,7 @@ public final class MotionTokens {
      */
     public static void installPressScale(Node node, java.util.function.BooleanSupplier reduceMotionProvider) {
         node.setOnMousePressed(e -> {
-            if (reduceMotionProvider.getAsBoolean()) {
+            if (reduceMotionProvider.getAsBoolean() || Motion.isReduceMotion()) {
                 return;
             }
             animateScale(node, PRESS_SCALE, FAST);
@@ -52,13 +53,13 @@ public final class MotionTokens {
         ScaleTransition st = new ScaleTransition(duration, node);
         st.setToX(target);
         st.setToY(target);
-        st.setInterpolator(EASE_OUT);
+        st.setInterpolator(Motion.DECELERATE);
         st.play();
     }
 
     /**
-     * Animates a workspace transition with crossfade and a 24 px parallax slide (300 ms).
-     * Under Reduce Motion, performs a quick calm fade with no spatial translation.
+     * Animates a workspace transition using GPU translate + opacity (with Speed cache during transit).
+     * Under Reduce Motion, performs an instant/calm crossfade with no spatial translation.
      */
     public static ParallelTransition transitionWorkspace(
             Node outgoing,
@@ -66,39 +67,42 @@ public final class MotionTokens {
             boolean forward,
             boolean reduceMotion,
             Runnable onFinished) {
+        boolean reduced = reduceMotion || Motion.isReduceMotion();
         double direction = forward ? 1.0 : -1.0;
 
+        Motion.enableSpeedCache(incoming);
         incoming.setOpacity(0.0);
-        incoming.setTranslateX(reduceMotion ? 0.0 : direction * PARALLAX_SLIDE_PX);
+        incoming.setTranslateX(reduced ? 0.0 : direction * PARALLAX_SLIDE_PX);
 
-        Duration fadeDuration = reduceMotion ? FAST : BASE;
+        Duration fadeDuration = reduced ? INSTANT : BASE;
         FadeTransition fadeIn = new FadeTransition(fadeDuration, incoming);
         fadeIn.setFromValue(0.0);
         fadeIn.setToValue(1.0);
-        fadeIn.setInterpolator(EASE_OUT);
+        fadeIn.setInterpolator(Motion.DECELERATE);
 
         ParallelTransition group = new ParallelTransition(fadeIn);
 
-        if (!reduceMotion) {
+        if (!reduced) {
             TranslateTransition slideIn = new TranslateTransition(BASE, incoming);
             slideIn.setFromX(direction * PARALLAX_SLIDE_PX);
             slideIn.setToX(0.0);
-            slideIn.setInterpolator(EASE_BOTH);
+            slideIn.setInterpolator(Motion.EMPHASIZED);
             group.getChildren().add(slideIn);
         }
 
         if (outgoing != null && outgoing != incoming) {
+            Motion.enableSpeedCache(outgoing);
             FadeTransition fadeOut = new FadeTransition(fadeDuration, outgoing);
             fadeOut.setFromValue(outgoing.getOpacity());
             fadeOut.setToValue(0.0);
-            fadeOut.setInterpolator(EASE_BOTH);
+            fadeOut.setInterpolator(Motion.ACCELERATE);
             group.getChildren().add(fadeOut);
 
-            if (!reduceMotion) {
+            if (!reduced) {
                 TranslateTransition slideOut = new TranslateTransition(BASE, outgoing);
                 slideOut.setFromX(0.0);
                 slideOut.setToX(-direction * PARALLAX_SLIDE_PX);
-                slideOut.setInterpolator(EASE_BOTH);
+                slideOut.setInterpolator(Motion.EMPHASIZED);
                 group.getChildren().add(slideOut);
             }
         }
@@ -107,9 +111,11 @@ public final class MotionTokens {
             if (outgoing != null && outgoing != incoming) {
                 outgoing.setTranslateX(0.0);
                 outgoing.setOpacity(1.0);
+                Motion.clearSpeedCache(outgoing);
             }
             incoming.setTranslateX(0.0);
             incoming.setOpacity(1.0);
+            Motion.clearSpeedCache(incoming);
             if (onFinished != null) {
                 onFinished.run();
             }

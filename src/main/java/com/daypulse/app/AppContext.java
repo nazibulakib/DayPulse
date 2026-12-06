@@ -32,6 +32,7 @@ import com.daypulse.sound.PlayerStateStore;
 import com.daypulse.sound.RadioBrowserSource;
 import com.daypulse.sound.StationVaultStore;
 import com.daypulse.sound.WeatherMoodMapper;
+import com.daypulse.ui.Motion;
 import com.daypulse.util.AppLogging;
 import com.daypulse.util.TimeUtil;
 import com.daypulse.util.VaultException;
@@ -109,6 +110,7 @@ public final class AppContext {
         this.settings = vault.loadSettings();
         this.motionSettings = new MotionSettings();
         this.motionSettings.setReduceMotion(this.settings.reduceMotion());
+        Motion.setReduceMotion(this.settings.reduceMotion());
 
         this.streakTracker = new StreakTracker(
                 vault,
@@ -318,6 +320,7 @@ public final class AppContext {
         Settings clean = updated.sanitized();
         this.settings = clean;
         this.motionSettings.setReduceMotion(clean.reduceMotion());
+        Motion.setReduceMotion(clean.reduceMotion());
         try {
             vault.saveSettings(clean);
         } catch (VaultException ex) {

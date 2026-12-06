@@ -14,12 +14,12 @@ import com.daypulse.read.RsvpController;
 import com.daypulse.read.WikipediaService;
 import com.daypulse.ui.Card;
 import com.daypulse.ui.Chip;
+import com.daypulse.ui.FrameClock;
 import com.daypulse.ui.Icons;
 import com.daypulse.ui.MotionTokens;
 import com.daypulse.ui.RadarChartCanvas;
 import com.daypulse.util.TimeUtil;
 import com.daypulse.web.HtmlEscape;
-import javafx.animation.AnimationTimer;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.concurrent.Task;
@@ -76,8 +76,7 @@ public class VeriReadModule extends DayPulseModule {
     private final RsvpController rsvpController = new RsvpController();
     private final List<ReadLogEntry> readLog = new ArrayList<>();
 
-    private AnimationTimer rsvpTimer;
-    private long lastRsvpNanos = 0L;
+    private FrameClock.FrameListener rsvpListener;
 
     private ComboBox<FeedSourceConfig> feedSelector;
     private TextField urlField;
@@ -171,9 +170,7 @@ public class VeriReadModule extends DayPulseModule {
     @Override
     public void onHide() {
         rsvpController.pause();
-        if (rsvpTimer != null) {
-            rsvpTimer.stop();
-        }
+        FrameClock.getInstance().unregister(rsvpListener);
         radarCanvas.stopAnimation();
         syncRsvpUi();
         cancelTasks();
@@ -725,6 +722,9 @@ public class VeriReadModule extends DayPulseModule {
     }
 
     private void renderArticleTextFlow() {
+        if (articleTextFlow == null) {
+            return;
+        }
         articleTextFlow.getChildren().clear();
         if (currentArticle == null) {
             return;
@@ -883,32 +883,23 @@ public class VeriReadModule extends DayPulseModule {
     }
 
     private void setupRsvpLoop() {
-        rsvpTimer = new AnimationTimer() {
-            @Override
-            public void handle(long now) {
-                if (lastRsvpNanos == 0L) {
-                    lastRsvpNanos = now;
-                    return;
-                }
-                long elapsed = Math.min(100_000_000L, Math.max(0L, now - lastRsvpNanos));
-                lastRsvpNanos = now;
-                if (rsvpController.onFrame(elapsed)) {
-                    syncRsvpUi();
-                } else if (!rsvpController.isPlaying()) {
-                    stop();
-                    syncRsvpUi();
-                }
+        rsvpListener = (dtSeconds, nowNanos) -> {
+            long elapsedNanos = Math.round(dtSeconds * 1_000_000_000.0);
+            if (rsvpController.onFrame(elapsedNanos)) {
+                syncRsvpUi();
+            } else if (!rsvpController.isPlaying()) {
+                FrameClock.getInstance().unregister(this.rsvpListener);
+                syncRsvpUi();
             }
         };
     }
 
     private void toggleRsvpPlayback() {
         rsvpController.togglePlayPause();
-        if (rsvpController.isPlaying()) {
-            lastRsvpNanos = 0L;
-            rsvpTimer.start();
+        if (rsvpController.isPlaying() && rsvpListener != null) {
+            FrameClock.getInstance().register(rsvpListener);
         } else {
-            rsvpTimer.stop();
+            FrameClock.getInstance().unregister(rsvpListener);
         }
         syncRsvpUi();
     }

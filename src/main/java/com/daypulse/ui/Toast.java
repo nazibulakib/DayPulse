@@ -38,19 +38,26 @@ public class Toast extends HBox {
         messageLabel.setText(message);
         setVisible(true);
 
-        Duration fadeDuration = reduceMotion ? Duration.millis(60) : MotionTokens.FAST;
+        boolean reduced = reduceMotion || Motion.isReduceMotion();
+        Motion.enableSpeedCache(this);
+        Duration fadeDuration = reduced ? Motion.INSTANT : Motion.FAST;
         FadeTransition fadeIn = new FadeTransition(fadeDuration, this);
         fadeIn.setFromValue(0.0);
         fadeIn.setToValue(1.0);
+        fadeIn.setInterpolator(Motion.DECELERATE);
 
         PauseTransition hold = new PauseTransition(Duration.seconds(2.2));
 
         FadeTransition fadeOut = new FadeTransition(fadeDuration, this);
         fadeOut.setFromValue(1.0);
         fadeOut.setToValue(0.0);
+        fadeOut.setInterpolator(Motion.ACCELERATE);
 
         activeTransition = new SequentialTransition(fadeIn, hold, fadeOut);
-        activeTransition.setOnFinished(e -> setVisible(false));
+        activeTransition.setOnFinished(e -> {
+            setVisible(false);
+            Motion.clearSpeedCache(this);
+        });
         activeTransition.play();
     }
 }

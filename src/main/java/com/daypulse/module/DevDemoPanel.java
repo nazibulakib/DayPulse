@@ -30,20 +30,24 @@ public class DevDemoPanel extends VBox {
     private final ComboBox<AqiOverride> aqiCombo = new ComboBox<>();
     private final ComboBox<TimeOfDayOverride> timeCombo = new ComboBox<>();
     private final CheckBox offlineCheck = new CheckBox("Simulate Offline (forces cache fallback)");
+    private final Runnable onTogglePerfHud;
+    private final Runnable onStartAutopilot;
 
     private boolean updatingFromModel = false;
     private boolean open = false;
 
-    public DevDemoPanel(AppContext context) {
-        super(12);
+    public DevDemoPanel(AppContext context, Runnable onTogglePerfHud, Runnable onStartAutopilot) {
+        super(10);
         this.context = context;
+        this.onTogglePerfHud = onTogglePerfHud;
+        this.onStartAutopilot = onStartAutopilot;
 
         getStyleClass().add("dev-panel");
-        setMaxWidth(340);
+        setMaxWidth(350);
         setMaxHeight(USE_PREF_SIZE);
         setVisible(false);
         setManaged(false);
-        setPadding(new Insets(18));
+        setPadding(new Insets(16));
 
         buildUi();
         syncFromContext();
@@ -118,13 +122,33 @@ public class DevDemoPanel extends VBox {
             syncFromContext();
         });
 
+        Button perfHudBtn = new Button("Perf HUD (Ctrl+Shift+F)");
+        perfHudBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
+        perfHudBtn.setMaxWidth(Double.MAX_VALUE);
+        perfHudBtn.setOnAction(e -> {
+            if (onTogglePerfHud != null) {
+                onTogglePerfHud.run();
+            }
+        });
+
+        Button autopilotBtn = new Button("Run 60s Autopilot Benchmark");
+        autopilotBtn.getStyleClass().addAll("dp-primary-btn", "type-12");
+        autopilotBtn.setMaxWidth(Double.MAX_VALUE);
+        autopilotBtn.setOnAction(e -> {
+            if (onStartAutopilot != null) {
+                onStartAutopilot.run();
+            }
+        });
+
         getChildren().addAll(
                 header,
                 labeled("Weather Condition", weatherCombo),
                 labeled("Air Quality (US AQI)", aqiCombo),
                 labeled("Time of Day", timeCombo),
                 offlineCheck,
-                resetBtn
+                resetBtn,
+                perfHudBtn,
+                autopilotBtn
         );
     }
 

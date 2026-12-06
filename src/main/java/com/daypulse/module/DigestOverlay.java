@@ -8,6 +8,7 @@ import com.daypulse.core.MotionSettings;
 import com.daypulse.core.ThemeMode;
 import com.daypulse.data.AtomicFiles;
 import com.daypulse.ui.Icons;
+import com.daypulse.ui.Motion;
 import com.daypulse.ui.MotionTokens;
 import com.daypulse.util.TimeUtil;
 import com.daypulse.util.VaultException;
@@ -174,27 +175,33 @@ public class DigestOverlay extends StackPane {
         setVisible(true);
         setManaged(true);
 
-        boolean reduce = motionSettings.isReduceMotion();
-        Duration duration = reduce ? Duration.millis(80) : MotionTokens.BASE;
+        boolean reduce = motionSettings.isReduceMotion() || Motion.isReduceMotion();
+        Duration duration = reduce ? Motion.INSTANT : Motion.BASE;
 
+        Motion.enableSpeedCache(drawer);
         FadeTransition fadeScrim = new FadeTransition(duration, scrim);
         fadeScrim.setFromValue(scrim.getOpacity());
         fadeScrim.setToValue(1.0);
-        fadeScrim.setInterpolator(MotionTokens.EASE_OUT);
+        fadeScrim.setInterpolator(Motion.DECELERATE);
 
         if (reduce) {
             drawer.setTranslateX(0);
             drawer.setOpacity(0);
             FadeTransition fadeDrawer = new FadeTransition(duration, drawer);
             fadeDrawer.setToValue(1.0);
-            new ParallelTransition(fadeScrim, fadeDrawer).play();
+            fadeDrawer.setInterpolator(Motion.DECELERATE);
+            ParallelTransition pt = new ParallelTransition(fadeScrim, fadeDrawer);
+            pt.setOnFinished(e -> Motion.clearSpeedCache(drawer));
+            pt.play();
         } else {
             drawer.setOpacity(1.0);
             TranslateTransition slideIn = new TranslateTransition(duration, drawer);
             slideIn.setFromX(DRAWER_WIDTH);
             slideIn.setToX(0);
-            slideIn.setInterpolator(MotionTokens.EASE_OUT);
-            new ParallelTransition(fadeScrim, slideIn).play();
+            slideIn.setInterpolator(Motion.DECELERATE);
+            ParallelTransition pt = new ParallelTransition(fadeScrim, slideIn);
+            pt.setOnFinished(e -> Motion.clearSpeedCache(drawer));
+            pt.play();
         }
     }
 
@@ -203,26 +210,30 @@ public class DigestOverlay extends StackPane {
             return;
         }
         open = false;
-        boolean reduce = motionSettings.isReduceMotion();
-        Duration duration = reduce ? Duration.millis(80) : MotionTokens.FAST;
+        boolean reduce = motionSettings.isReduceMotion() || Motion.isReduceMotion();
+        Duration duration = reduce ? Motion.INSTANT : Motion.FAST;
 
+        Motion.enableSpeedCache(drawer);
         FadeTransition fadeScrim = new FadeTransition(duration, scrim);
         fadeScrim.setFromValue(scrim.getOpacity());
         fadeScrim.setToValue(0.0);
+        fadeScrim.setInterpolator(Motion.ACCELERATE);
 
         ParallelTransition group = new ParallelTransition(fadeScrim);
         if (reduce) {
             FadeTransition fadeDrawer = new FadeTransition(duration, drawer);
             fadeDrawer.setToValue(0.0);
+            fadeDrawer.setInterpolator(Motion.ACCELERATE);
             group.getChildren().add(fadeDrawer);
         } else {
             TranslateTransition slideOut = new TranslateTransition(duration, drawer);
             slideOut.setToX(DRAWER_WIDTH);
-            slideOut.setInterpolator(MotionTokens.EASE_BOTH);
+            slideOut.setInterpolator(Motion.ACCELERATE);
             group.getChildren().add(slideOut);
         }
 
         group.setOnFinished(e -> {
+            Motion.clearSpeedCache(drawer);
             setVisible(false);
             setManaged(false);
             drawer.setOpacity(1.0);

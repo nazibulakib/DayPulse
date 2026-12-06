@@ -7,6 +7,7 @@ import com.daypulse.module.SoundPulseModule;
 import com.daypulse.module.VeriReadModule;
 import com.daypulse.module.VitalityModule;
 import com.daypulse.ui.FontLoader;
+import com.daypulse.ui.PrismDiagnostics;
 import javafx.application.Application;
 import javafx.scene.Scene;
 import javafx.scene.image.Image;
@@ -37,6 +38,7 @@ public class DayPulseApp extends Application {
      * Entry point called by {@link Launcher} so JavaFX starts safely in classpath mode.
      */
     public static void launchApp(String[] args) {
+        PrismDiagnostics.installStartupCapture();
         launch(args);
     }
 
@@ -74,6 +76,9 @@ public class DayPulseApp extends Application {
         stage.show();
 
         shell.start();
+        if (getParameters().getRaw().contains("--autopilot")) {
+            shell.startAutopilotBenchmark(true);
+        }
     }
 
     private void applyTheme(ThemeMode mode) {

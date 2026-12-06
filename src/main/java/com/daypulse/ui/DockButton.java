@@ -1,10 +1,10 @@
 package com.daypulse.ui;
 
-import javafx.animation.Interpolator;
 import javafx.animation.KeyFrame;
 import javafx.animation.KeyValue;
 import javafx.animation.Timeline;
 import javafx.geometry.Pos;
+import javafx.scene.CacheHint;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Tooltip;
@@ -65,20 +65,29 @@ public class DockButton extends Button {
         if (scaleTimeline != null) {
             scaleTimeline.stop();
         }
-        if (reduceMotion) {
+        if (reduceMotion || Motion.isReduceMotion()) {
             setScaleX(1.0);
             setScaleY(1.0);
             setTranslateY(0.0);
+            setCache(false);
             return;
         }
 
+        setCache(true);
+        setCacheHint(CacheHint.QUALITY);
         scaleTimeline = new Timeline(
-                new KeyFrame(Duration.millis(140),
-                        new KeyValue(scaleXProperty(), targetScale, Interpolator.EASE_OUT),
-                        new KeyValue(scaleYProperty(), targetScale, Interpolator.EASE_OUT),
-                        new KeyValue(translateYProperty(), liftY, Interpolator.EASE_OUT)
+                new KeyFrame(Motion.FAST,
+                        new KeyValue(scaleXProperty(), targetScale, Motion.DECELERATE),
+                        new KeyValue(scaleYProperty(), targetScale, Motion.DECELERATE),
+                        new KeyValue(translateYProperty(), liftY, Motion.DECELERATE)
                 )
         );
+        scaleTimeline.setOnFinished(e -> {
+            if (Math.abs(getScaleX() - 1.0) < 0.001) {
+                setCache(false);
+                setCacheHint(CacheHint.DEFAULT);
+            }
+        });
         scaleTimeline.play();
     }
 }

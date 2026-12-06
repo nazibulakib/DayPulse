@@ -15,11 +15,14 @@ import com.daypulse.module.SettingsOverlay;
 import com.daypulse.sound.PlayerEngine;
 import com.daypulse.sound.PlayerState;
 import com.daypulse.sound.Station;
+import com.daypulse.ui.AutopilotBenchmark;
 import com.daypulse.ui.Chip;
 import com.daypulse.ui.FloatingDock;
 import com.daypulse.ui.Icons;
 import com.daypulse.ui.MiniPlayer;
+import com.daypulse.ui.Motion;
 import com.daypulse.ui.MotionTokens;
+import com.daypulse.ui.PerfHudOverlay;
 import com.daypulse.ui.SkyRenderer;
 import com.daypulse.ui.Toast;
 import com.daypulse.util.TimeUtil;
@@ -81,7 +84,9 @@ public class ShellController {
     private final DigestOverlay digestOverlay;
     private final SettingsOverlay settingsOverlay;
     private final DevDemoPanel devDemoPanel;
+    private final PerfHudOverlay perfHud = new PerfHudOverlay();
     private final OnboardingOverlay onboardingOverlay;
+    private AutopilotBenchmark autopilot;
 
     private Label greetingLabel;
     private Label dateLabel;
@@ -127,7 +132,10 @@ public class ShellController {
         this.digestOverlay.setOnCloseCallback(() -> dock.setDigestOpen(false));
 
         this.settingsOverlay = new SettingsOverlay(context, msg -> toast.show(msg, isReduceMotion()));
-        this.devDemoPanel = new DevDemoPanel(context);
+        this.devDemoPanel = new DevDemoPanel(
+                context,
+                perfHud::toggle,
+                () -> startAutopilotBenchmark(false));
         this.onboardingOverlay = new OnboardingOverlay(context, () ->
                 toast.show("Welcome to DayPulse", isReduceMotion()));
 
@@ -170,6 +178,11 @@ public class ShellController {
             if (event.isControlDown()) {
                 if (event.getCode() == KeyCode.D && event.isShiftDown()) {
                     devDemoPanel.toggle();
+                    event.consume();
+                    return;
+                }
+                if (event.getCode() == KeyCode.F && event.isShiftDown()) {
+                    perfHud.toggle();
                     event.consume();
                     return;
                 }
@@ -242,6 +255,10 @@ public class ShellController {
     }
 
     public void shutdown() {
+        if (autopilot != null) {
+            autopilot.cancel();
+        }
+        perfHud.close();
         skyPane.stop();
         if (activeModule != null) {
             activeModule.onHide();
@@ -273,6 +290,9 @@ public class ShellController {
         StackPane.setAlignment(devDemoPanel, Pos.BOTTOM_LEFT);
         StackPane.setMargin(devDemoPanel, new Insets(0, 0, 96, 28));
 
+        StackPane.setAlignment(perfHud, Pos.TOP_RIGHT);
+        StackPane.setMargin(perfHud, new Insets(74, 24, 0, 0));
+
         StackPane.setAlignment(toast, Pos.TOP_CENTER);
         StackPane.setMargin(toast, new Insets(18, 0, 0, 0));
 
@@ -280,6 +300,7 @@ public class ShellController {
                 skyPane,
                 mainChrome,
                 devDemoPanel,
+                perfHud,
                 digestOverlay,
                 settingsOverlay,
                 onboardingOverlay,
@@ -517,14 +538,16 @@ public class ShellController {
             ImageView veil = new ImageView(snapshot);
             veil.setMouseTransparent(true);
             veil.setOpacity(1.0);
+            Motion.enableSpeedCache(veil);
             root.getChildren().add(veil);
             applyThemeImmediate(nextMode);
 
-            FadeTransition fade = new FadeTransition(Duration.millis(1500), veil);
+            FadeTransition fade = new FadeTransition(Motion.THEME_CROSSFADE, veil);
             fade.setFromValue(1.0);
             fade.setToValue(0.0);
-            fade.setInterpolator(Interpolator.EASE_BOTH);
+            fade.setInterpolator(Motion.STANDARD);
             fade.setOnFinished(e -> {
+                Motion.clearSpeedCache(veil);
                 root.getChildren().remove(veil);
                 themeFadeTransition = null;
             });
@@ -604,7 +627,63 @@ public class ShellController {
         dock.setDigestOpen(digestOverlay.isOpen());
     }
 
+    /**
+     * Launches the dev 60-second autopilot benchmark driving all workspaces, sliders,
+     * Digest drawer, themes, and SoundPulse tuning to write {@code docs/PERFORMANCE.md}.
+     */
+    public void startAutopilotBenchmark(boolean exitOnFinish) {
+        if (autopilot != null && autopilot.isRunning()) {
+            toast.show("Autopilot benchmark already running", isReduceMotion());
+            return;
+        }
+        devDemoPanel.close();
+        autopilot = new AutopilotBenchmark(context, registry, new AutopilotBenchmark.HostCallbacks() {
+            @Override
+            public void selectModule(DayPulseModule module) {
+                ShellController.this.selectModule(module);
+            }
+
+            @Override
+            public void openDigest() {
+                digestOverlay.open();
+                dock.setDigestOpen(true);
+            }
+
+            @Override
+            public void closeDigest() {
+                digestOverlay.close();
+                dock.setDigestOpen(false);
+            }
+
+            @Override
+            public void sweepDockButton(int index) {
+                dock.sweepHoverForBenchmark(index);
+            }
+
+            @Override
+            public Node getWorkspaceRoot() {
+                return workspaceViewport;
+            }
+
+            @Override
+            public void ensurePerfHudOpen() {
+                perfHud.open();
+            }
+
+            @Override
+            public void notifyStatus(String message) {
+                toast.show(message, isReduceMotion());
+            }
+        });
+        autopilot.start(summary -> {
+            if (exitOnFinish) {
+                shutdown();
+                Platform.exit();
+            }
+        });
+    }
+
     private boolean isReduceMotion() {
-        return context.getMotionSettings().isReduceMotion();
+        return context.getMotionSettings().isReduceMotion() || Motion.isReduceMotion();
     }
 }

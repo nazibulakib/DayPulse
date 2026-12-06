@@ -22,6 +22,7 @@ import com.daypulse.ui.BarsVisualizer;
 import com.daypulse.ui.Card;
 import com.daypulse.ui.Chip;
 import com.daypulse.ui.CircularVisualizer;
+import com.daypulse.ui.FrameClock;
 import com.daypulse.ui.Icons;
 import com.daypulse.ui.MotionTokens;
 import com.daypulse.ui.TuningDialCanvas;
@@ -34,7 +35,6 @@ import com.daypulse.weather.WeatherCondition;
 import com.daypulse.weather.WeatherSnapshot;
 import com.daypulse.web.HtmlEscape;
 import javafx.animation.Animation;
-import javafx.animation.AnimationTimer;
 import javafx.animation.FadeTransition;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
@@ -111,11 +111,10 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
     private int activeVisualizerIndex = 0;
     private final Canvas visualizerCanvas = new Canvas(340, 150);
     private final TuningDialCanvas tuningDial = new TuningDialCanvas();
-    private AnimationTimer visualizerTimer;
+    private FrameClock.FrameListener visualizerListener;
     private FadeTransition livePulse;
     private float[] latestSpectrum = new float[64];
     private double visualizerClockSec = 0.0;
-    private long lastVisNanos = 0L;
     private boolean moduleVisible = false;
 
     private StackPane rootPane;
@@ -258,9 +257,7 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
     @Override
     public void onHide() {
         moduleVisible = false;
-        if (visualizerTimer != null) {
-            visualizerTimer.stop();
-        }
+        FrameClock.getInstance().unregister(visualizerListener);
         tuningDial.stopAnimation();
         if (livePulse != null) {
             livePulse.stop();
@@ -1381,26 +1378,20 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
     }
 
     private void setupVisualizerLoop() {
-        visualizerTimer = new AnimationTimer() {
-            @Override
-            public void handle(long now) {
-                double dt = lastVisNanos == 0L ? 0.016 : Math.min(0.05, (now - lastVisNanos) / 1_000_000_000.0);
-                lastVisNanos = now;
-                visualizerClockSec += dt;
-                drawVisualizerFrame();
-            }
+        visualizerListener = (dt, nowNanos) -> {
+            visualizerClockSec += dt;
+            drawVisualizerFrame();
         };
     }
 
     private void syncVisualizerLoopState() {
-        if (visualizerTimer == null) {
+        if (visualizerListener == null) {
             return;
         }
         if (moduleVisible && !context.getMotionSettings().isReduceMotion()) {
-            lastVisNanos = 0L;
-            visualizerTimer.start();
+            FrameClock.getInstance().register(visualizerListener);
         } else {
-            visualizerTimer.stop();
+            FrameClock.getInstance().unregister(visualizerListener);
             if (moduleVisible) {
                 drawVisualizerFrame();
             }

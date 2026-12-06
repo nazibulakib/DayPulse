@@ -3,7 +3,6 @@ package com.daypulse.ui;
 import com.daypulse.core.ThemeMode;
 import com.daypulse.weather.SkyPhase;
 import com.daypulse.weather.SkyState;
-import javafx.animation.AnimationTimer;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.layout.StackPane;
@@ -90,8 +89,9 @@ public class SkyRenderer extends StackPane {
     private double elapsedSeconds = 0.0;
     private double flashAlpha = 0.0;
     private double nextFlashAt = 4.5;
-    private long lastFrameNanos = 0L;
-    private final AnimationTimer timer;
+    private double calmAccumulator = 0.0;
+    private boolean started = false;
+    private final FrameClock.FrameListener frameListener;
 
     public SkyRenderer() {
         initPools();
@@ -100,23 +100,23 @@ public class SkyRenderer extends StackPane {
         canvas.setManaged(false);
         getChildren().add(canvas);
 
-        timer = new AnimationTimer() {
-            @Override
-            public void handle(long now) {
-                if (reduceMotion) {
-                    return;
-                }
-                long minIntervalNanos = calmMode ? 33_333_333L : 16_666_666L;
-                if (lastFrameNanos != 0L && (now - lastFrameNanos) < minIntervalNanos) {
-                    return;
-                }
-                double dt = lastFrameNanos == 0L
-                        ? 0.016
-                        : Math.min(0.05, (now - lastFrameNanos) / 1_000_000_000.0);
-                lastFrameNanos = now;
-                update(dt);
-                render();
+        frameListener = (dtSeconds, nowNanos) -> {
+            if (reduceMotion) {
+                return;
             }
+            if (calmMode) {
+                calmAccumulator += dtSeconds;
+                if (calmAccumulator < 0.032) {
+                    return;
+                }
+                double stepDt = Math.min(FrameClock.MAX_DT_SECONDS, calmAccumulator);
+                calmAccumulator = 0.0;
+                update(stepDt);
+            } else {
+                calmAccumulator = 0.0;
+                update(dtSeconds);
+            }
+            render();
         };
     }
 
@@ -133,15 +133,17 @@ public class SkyRenderer extends StackPane {
     }
 
     public void start() {
+        started = true;
         if (!reduceMotion) {
-            lastFrameNanos = 0L;
-            timer.start();
+            calmAccumulator = 0.0;
+            FrameClock.getInstance().register(frameListener);
         }
         render();
     }
 
     public void stop() {
-        timer.stop();
+        started = false;
+        FrameClock.getInstance().unregister(frameListener);
     }
 
     public void setSkyState(SkyState skyState) {
@@ -162,10 +164,10 @@ public class SkyRenderer extends StackPane {
     public void setReduceMotion(boolean reduceMotion) {
         this.reduceMotion = reduceMotion;
         if (reduceMotion) {
-            timer.stop();
-        } else {
-            lastFrameNanos = 0L;
-            timer.start();
+            FrameClock.getInstance().unregister(frameListener);
+        } else if (started) {
+            calmAccumulator = 0.0;
+            FrameClock.getInstance().register(frameListener);
         }
         render();
     }

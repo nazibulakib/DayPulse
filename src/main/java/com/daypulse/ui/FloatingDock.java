@@ -147,6 +147,17 @@ public class FloatingDock extends StackPane {
         }
     }
 
+    /**
+     * Dev benchmark helper sweeping hover magnification across dock items without synthetic mouse injection.
+     */
+    public void sweepHoverForBenchmark(int index) {
+        if (index < 0 || index >= allButtons.size()) {
+            resetMagnification();
+        } else {
+            updateMagnification(index);
+        }
+    }
+
     private void moveIndicatorTo(int index, boolean reduced) {
         if (index < 0 || index >= modules.size()) {
             return;
@@ -158,21 +169,25 @@ public class FloatingDock extends StackPane {
         double targetX = buttonRow.getLayoutX() + target.getLayoutX();
         double targetY = buttonRow.getLayoutY() + target.getLayoutY();
         activeIndicator.resize(target.getWidth(), target.getHeight());
+        activeIndicator.setLayoutX(0.0);
         activeIndicator.setLayoutY(targetY);
 
         if (indicatorTimeline != null) {
             indicatorTimeline.stop();
         }
-        if (reduced) {
-            activeIndicator.setLayoutX(targetX);
+        if (reduced || Motion.isReduceMotion()) {
+            activeIndicator.setTranslateX(targetX);
+            Motion.clearSpeedCache(activeIndicator);
             return;
         }
 
+        Motion.enableSpeedCache(activeIndicator);
         indicatorTimeline = new Timeline(
-                new KeyFrame(Duration.millis(260),
-                        new KeyValue(activeIndicator.layoutXProperty(), targetX, MotionTokens.EASE_BOTH)
+                new KeyFrame(Motion.BASE,
+                        new KeyValue(activeIndicator.translateXProperty(), targetX, Motion.EMPHASIZED)
                 )
         );
+        indicatorTimeline.setOnFinished(e -> Motion.clearSpeedCache(activeIndicator));
         indicatorTimeline.play();
     }
 
