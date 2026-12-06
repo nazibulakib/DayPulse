@@ -6,10 +6,7 @@ import com.daypulse.core.Settings;
 import com.daypulse.core.TemperatureUnit;
 import com.daypulse.core.ThemePreference;
 import com.daypulse.core.TimeFormat;
-import com.daypulse.data.SecretsStore;
 import com.daypulse.ui.Icons;
-import com.daypulse.ui.MotionTokens;
-import com.daypulse.util.VaultException;
 import javafx.animation.FadeTransition;
 import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
@@ -19,7 +16,6 @@ import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
-import javafx.scene.control.PasswordField;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Slider;
 import javafx.scene.control.TextField;
@@ -28,10 +24,9 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
-import javafx.stage.DirectoryChooser;
 import javafx.util.Duration;
+import com.daypulse.ui.MotionTokens;
 
-import java.io.File;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,8 +34,7 @@ import java.util.function.Consumer;
 
 /**
  * Preferences modal covering profile, city, units, time/bedtime, caffeine half-life,
- * theme, text scale (90-130%), Reduce Motion, alert sounds, music folders, optional Jamendo key,
- * cache clearing, and Data Sources attribution.
+ * theme, text scale (90-130%), Reduce Motion, alert sounds, cache clearing, and Data Sources attribution.
  */
 public class SettingsOverlay extends StackPane {
 
@@ -59,10 +53,7 @@ public class SettingsOverlay extends StackPane {
     private final Label textScaleValue = new Label("100%");
     private final CheckBox reduceMotionCheck = new CheckBox("Reduce Motion (disables sky particles & parallax)");
     private final CheckBox alertSoundCheck = new CheckBox("Play soft chime for timer and kitchen alerts");
-    private final Label foldersLabel = new Label("No music folders added");
-    private final PasswordField jamendoKeyField = new PasswordField();
 
-    private final List<String> pendingMusicFolders = new ArrayList<>();
     private boolean open = false;
 
     public SettingsOverlay(AppContext context, Consumer<String> toastNotifier) {
@@ -120,7 +111,7 @@ public class SettingsOverlay extends StackPane {
     private VBox buildModal() {
         VBox modal = new VBox(14);
         modal.setMaxWidth(620);
-        modal.setMaxHeight(680);
+        modal.setMaxHeight(640);
         modal.getStyleClass().add("modal-card");
 
         HBox header = new HBox(12);
@@ -179,22 +170,6 @@ public class SettingsOverlay extends StackPane {
         reduceMotionCheck.getStyleClass().add("dp-check");
         alertSoundCheck.getStyleClass().add("dp-check");
 
-        Button addFolderBtn = new Button("Add Music Folder");
-        addFolderBtn.getStyleClass().add("dp-secondary-btn");
-        addFolderBtn.setOnAction(e -> pickMusicFolder());
-        Button clearFoldersBtn = new Button("Clear");
-        clearFoldersBtn.getStyleClass().add("dp-secondary-btn");
-        clearFoldersBtn.setOnAction(e -> {
-            pendingMusicFolders.clear();
-            updateFoldersLabel();
-        });
-        foldersLabel.getStyleClass().addAll("type-12", "text-muted");
-        foldersLabel.setWrapText(true);
-        HBox folderActions = new HBox(8, addFolderBtn, clearFoldersBtn);
-
-        jamendoKeyField.getStyleClass().add("dp-field");
-        jamendoKeyField.setPromptText("Optional Jamendo Client ID (saved locally in ~/.daypulse/secrets.json)");
-
         Button clearCacheBtn = new Button("Clear Cached Data");
         clearCacheBtn.getStyleClass().add("dp-secondary-btn");
         clearCacheBtn.setOnAction(e -> {
@@ -204,11 +179,11 @@ public class SettingsOverlay extends StackPane {
 
         VBox aboutBox = new VBox(4);
         aboutBox.getStyleClass().add("glass-card-subtle");
-        Label aboutTitle = new Label("About & Data Sources");
+        Label aboutTitle = new Label("About & Data Sources (No API Keys Needed)");
         aboutTitle.getStyleClass().add("type-14");
         Label aboutBody = new Label(
-                "DayPulse stores all preferences, playlists, favorites, logs, and caches locally in ~/.daypulse/. "
-                        + "Data sources: Open-Meteo.com (CC BY 4.0), Radio Browser, Jamendo API v3.0 (CC), "
+                "DayPulse stores all preferences, favorites, quick-tune presets, radio history, and caches locally in ~/.daypulse/. "
+                        + "Zero API keys required. Data sources: Open-Meteo.com (CC BY 4.0), Radio Browser API, "
                         + "TheMealDB (API v1), Open Food Facts (ODbL), Wikimedia REST API (CC BY-SA 4.0), and curated RSS feeds.");
         aboutBody.getStyleClass().addAll("type-12", "text-muted");
         aboutBody.setWrapText(true);
@@ -223,8 +198,6 @@ public class SettingsOverlay extends StackPane {
                 reduceMotionCheck,
                 alertSoundCheck,
                 divider(),
-                labeled("Local Music Folders", new VBox(6, folderActions, foldersLabel)),
-                labeled("Optional Jamendo Client ID", jamendoKeyField),
                 clearCacheBtn,
                 aboutBox
         );
@@ -262,12 +235,6 @@ public class SettingsOverlay extends StackPane {
         textScaleValue.setText(s.textScalePercent() + "%");
         reduceMotionCheck.setSelected(s.reduceMotion());
         alertSoundCheck.setSelected(s.alertSoundEnabled());
-        pendingMusicFolders.clear();
-        pendingMusicFolders.addAll(s.musicFolders());
-        updateFoldersLabel();
-
-        SecretsStore.SecretsData secrets = context.getSecretsStore().load();
-        jamendoKeyField.setText(secrets.jamendoClientId());
     }
 
     private void saveAndClose() {
@@ -286,46 +253,10 @@ public class SettingsOverlay extends StackPane {
                 textScale,
                 reduceMotionCheck.isSelected(),
                 alertSoundCheck.isSelected(),
-                List.copyOf(pendingMusicFolders),
                 true);
-        try {
-            SecretsStore.SecretsData existing = context.getSecretsStore().load();
-            context.getSecretsStore().save(new SecretsStore.SecretsData(
-                    jamendoKeyField.getText(),
-                    existing.youtubeApiKey()));
-        } catch (VaultException ex) {
-            context.updateSettings(updated);
-            toastNotifier.accept("Settings saved, but could not store key: " + ex.getMessage());
-            close();
-            return;
-        }
         context.updateSettings(updated);
         toastNotifier.accept("Preferences saved");
         close();
-    }
-
-    private void pickMusicFolder() {
-        if (getScene() == null || getScene().getWindow() == null) {
-            return;
-        }
-        DirectoryChooser chooser = new DirectoryChooser();
-        chooser.setTitle("Choose Music Folder");
-        File chosen = chooser.showDialog(getScene().getWindow());
-        if (chosen != null) {
-            String path = chosen.getAbsolutePath();
-            if (!pendingMusicFolders.contains(path)) {
-                pendingMusicFolders.add(path);
-                updateFoldersLabel();
-            }
-        }
-    }
-
-    private void updateFoldersLabel() {
-        if (pendingMusicFolders.isEmpty()) {
-            foldersLabel.setText("No music folders added yet (used in SoundPulse).");
-        } else {
-            foldersLabel.setText(String.join(", ", pendingMusicFolders));
-        }
     }
 
     private static List<LocalTime> buildBedtimeOptions() {

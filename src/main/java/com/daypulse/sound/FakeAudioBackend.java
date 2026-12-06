@@ -6,36 +6,33 @@ import java.util.Map;
 
 /**
  * Deterministic in-memory {@link AudioBackend} test double recording calls,
- * volume/EQ updates, seeks, and {@code dispose()} counts.
+ * volume/EQ updates, reconnect attempts, and {@code dispose()} counts.
  */
 public class FakeAudioBackend implements AudioBackend {
 
-    private Track openTrack;
+    private Station openStation;
     private Listener listener;
     private double lastVolume;
     private boolean lastMuted;
     private boolean playing;
-    private long currentPositionMillis;
     private int openCount;
     private int disposeCount;
     private final List<Double> volumeHistory = new ArrayList<>();
 
     @Override
     public void open(
-            Track track,
+            Station station,
             Listener listener,
             double effectiveVolume,
             boolean muted,
-            Equalizer equalizer,
-            long startPositionMillis) {
-        if (openTrack != null) {
+            Equalizer equalizer) {
+        if (openStation != null) {
             dispose();
         }
-        this.openTrack = track;
+        this.openStation = station;
         this.listener = listener;
         this.lastVolume = effectiveVolume;
         this.lastMuted = muted;
-        this.currentPositionMillis = Math.max(0L, startPositionMillis);
         this.playing = false;
         this.openCount++;
         this.volumeHistory.add(effectiveVolume);
@@ -54,15 +51,6 @@ public class FakeAudioBackend implements AudioBackend {
     @Override
     public void stop() {
         playing = false;
-        currentPositionMillis = 0L;
-    }
-
-    @Override
-    public void seekMillis(long positionMillis) {
-        this.currentPositionMillis = Math.max(0L, positionMillis);
-        if (listener != null) {
-            listener.onPosition(this.currentPositionMillis);
-        }
     }
 
     @Override
@@ -83,29 +71,34 @@ public class FakeAudioBackend implements AudioBackend {
 
     @Override
     public void dispose() {
-        if (openTrack != null) {
+        if (openStation != null) {
             disposeCount++;
-            openTrack = null;
+            openStation = null;
         }
         playing = false;
     }
 
-    public void simulateReady(long durationMillis, Map<String, Object> metadata) {
+    public void simulateReady(Map<String, Object> metadata) {
         if (listener != null) {
-            listener.onReady(durationMillis, metadata);
+            listener.onReady(metadata);
         }
     }
 
-    public void simulatePosition(long posMillis) {
-        this.currentPositionMillis = posMillis;
+    public void simulateStreamMetadata(Map<String, Object> metadata) {
         if (listener != null) {
-            listener.onPosition(posMillis);
+            listener.onStreamMetadata(metadata);
         }
     }
 
-    public void simulateEndOfMedia() {
+    public void simulateBuffering(boolean buffering) {
         if (listener != null) {
-            listener.onEndOfMedia();
+            listener.onBuffering(buffering);
+        }
+    }
+
+    public void simulateSpectrum(float[] bands) {
+        if (listener != null) {
+            listener.onSpectrum(bands);
         }
     }
 
@@ -115,8 +108,8 @@ public class FakeAudioBackend implements AudioBackend {
         }
     }
 
-    public Track getOpenTrack() {
-        return openTrack;
+    public Station getOpenStation() {
+        return openStation;
     }
 
     public double getLastVolume() {
@@ -129,10 +122,6 @@ public class FakeAudioBackend implements AudioBackend {
 
     public boolean isPlaying() {
         return playing;
-    }
-
-    public long getCurrentPositionMillis() {
-        return currentPositionMillis;
     }
 
     public int getOpenCount() {

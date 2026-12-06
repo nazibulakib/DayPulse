@@ -88,9 +88,9 @@ public final class DigestBuilder {
         html.append("  <section class=\"metrics-grid\">\n")
                 .append(metricTile("Drinks Logged", String.valueOf(r.drinksLogged())))
                 .append(metricTile("Focus Mins", r.focusMinutes() + " min"))
-                .append(metricTile("Listening", (r.listeningSeconds() / 60L) + " min"))
-                .append(metricTile("Articles Read", String.valueOf(r.articlesRead())))
-                .append(metricTile("Recipes Scaled", String.valueOf(r.recipesScaled())))
+                .append(metricTile("Radio Listening", (r.listeningSeconds() / 60L) + " min"))
+                .append(metricTile("Stations Tuned", String.valueOf(r.stationsListenedCount())))
+                .append(metricTile("Articles / Recipes", (r.articlesRead() + r.recipesScaled()) + ""))
                 .append(metricTile("Best Streak", s.longestStreak() + " days"))
                 .append("  </section>\n\n");
 
@@ -119,7 +119,6 @@ public final class DigestBuilder {
                 .append("<a href=\"https://en.wikipedia.org\">Wikipedia REST API</a> (CC BY-SA 4.0) &middot; ")
                 .append("<a href=\"https://www.themealdb.com\">TheMealDB</a> (API v1) &middot; ")
                 .append("<a href=\"https://world.openfoodfacts.org\">Open Food Facts</a> (ODbL) &middot; ")
-                .append("<a href=\"https://www.jamendo.com\">Jamendo</a> (Creative Commons) &middot; ")
                 .append("<a href=\"https://www.radio-browser.info\">Radio Browser</a> &middot; curated RSS feeds.\n")
                 .append("    <div style=\"margin-top:6px;\">Self-contained local export &middot; zero telemetry &middot; zero external network requests.</div>\n")
                 .append("  </footer>\n</body>\n</html>");

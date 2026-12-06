@@ -17,27 +17,27 @@ class RadioBrowserLiveSmokeTest {
     @Test
     void queriesRadioBrowserAndProbesAtLeastFiveLiveStreams() throws Exception {
         RadioBrowserSource source = new RadioBrowserSource(new JdkHttpGateway(), null);
-        List<Track> combined = new ArrayList<>();
-        combined.addAll(source.browse("", "", "BD"));
-        combined.addAll(source.browse("", "lofi", ""));
-        assertTrue(combined.size() >= 5, "Expected at least 5 stations");
+        List<Station> combined = new ArrayList<>();
+        combined.addAll(source.fetchStations(StationQuery.forCountry("BD", false)));
+        combined.addAll(source.fetchStations(StationQuery.ofMoodTag("lofi")));
+        assertTrue(combined.size() >= 5, "Expected at least 5 playable stations");
 
         int checked = 0;
         int ok = 0;
-        for (Track t : combined) {
-            if (!(t instanceof RadioStationTrack rs) || checked >= 8) {
-                continue;
+        for (Station s : combined) {
+            if (checked >= 8) {
+                break;
             }
             checked++;
-            String status = probeStream(rs.getStreamUrl());
-            System.out.println("[LIVE RADIO PROBE] " + rs.getTitle() + " (" + rs.getCountryCode()
-                    + ", " + rs.getCodec() + ") -> " + rs.getStreamUrl() + " => " + status);
+            String status = probeStream(s.effectiveStreamUrl());
+            System.out.println("[LIVE RADIO PROBE] " + s.name() + " (" + s.country()
+                    + ", " + s.codec() + ") -> " + s.effectiveStreamUrl() + " => " + status);
             if (status.startsWith("OK")) {
                 ok++;
             }
         }
         assertTrue(checked >= 5);
-        assertTrue(ok >= 1, "At least one live radio stream should respond");
+        assertTrue(ok >= 5, "Expected at least 5 live streams to respond cleanly (got " + ok + ")");
     }
 
     private static String probeStream(String streamUrl) {

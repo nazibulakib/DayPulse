@@ -19,7 +19,7 @@ import java.util.stream.Stream;
 
 /**
  * File I/O facade managing all local user data under {@code ~/.daypulse/}:
- * settings, daily records, streaks, TTL caches, playlists, favorites, and logs.
+ * settings, daily records, streaks, TTL caches, radio favorites/presets/history, and logs.
  */
 public class Vault {
 
@@ -28,7 +28,6 @@ public class Vault {
     private final Path root;
     private final Path cacheDir;
     private final Path dailyDir;
-    private final Path playlistsDir;
     private final Path logsDir;
     private final Path quarantineDir;
     private final JsonStore jsonStore;
@@ -38,7 +37,6 @@ public class Vault {
         this.root = root;
         this.cacheDir = root.resolve("cache");
         this.dailyDir = root.resolve("daily");
-        this.playlistsDir = root.resolve("playlists");
         this.logsDir = root.resolve("logs");
         this.quarantineDir = root.resolve("quarantine");
         this.jsonStore = jsonStore;
@@ -56,10 +54,6 @@ public class Vault {
 
     public Path getCacheDir() {
         return cacheDir;
-    }
-
-    public Path getPlaylistsDir() {
-        return playlistsDir;
     }
 
     public Path getLogsDir() {
@@ -158,7 +152,6 @@ public class Vault {
             Files.createDirectories(root);
             Files.createDirectories(cacheDir);
             Files.createDirectories(dailyDir);
-            Files.createDirectories(playlistsDir);
             Files.createDirectories(logsDir);
             Files.createDirectories(quarantineDir);
         } catch (IOException ex) {

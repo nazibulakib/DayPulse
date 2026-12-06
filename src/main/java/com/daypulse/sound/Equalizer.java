@@ -10,6 +10,7 @@ public class Equalizer {
     public static final int BAND_COUNT = 10;
     public static final double MIN_GAIN_DB = -24.0;
     public static final double MAX_GAIN_DB = 12.0;
+    public static final String[] BAND_LABELS = { "32", "64", "125", "250", "500", "1k", "2k", "4k", "8k", "16k" };
 
     private boolean enabled = true;
     private EqPreset preset = EqPreset.FLAT;

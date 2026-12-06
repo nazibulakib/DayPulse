@@ -59,7 +59,7 @@
 15. **Polymorphic Beverage Catalog (`Beverage` & `BeverageCatalog`)**
     - Seeds `~/.daypulse/beverages.json` from bundled `resources/data/beverages.json` so users can customize defaults while the code operates polymorphically over `Tea`, `Espresso`, `IcedCoffee`, `EnergyDrink`, and `CustomDrink`.
 
-## Phase 4 — SoundPulse Core
+## Phase 4 & Phase 5 — SoundPulse Foundations (Historical Notes)
 
 16. **`AudioBackend` Seam & MediaPlayer Resource Discipline**
     - `PlayerEngine` delegates all media calls to the `AudioBackend` interface (`JavaFxAudioBackend` in production, `FakeAudioBackend` in unit tests).
@@ -69,23 +69,17 @@
     - Because JavaFX invokes `AudioSpectrumListener.spectrumDataUpdate(...)` on a native media thread and reuses `float[] magnitudes`, `JavaFxAudioBackend` copies and normalizes raw dB magnitudes immediately to `0.0..1.0` before marshaling onto the FX thread via `Platform.runLater`.
 
 18. **Radio Browser Discovery & Codec Filtering (`RadioBrowserSource`)**
-    - Discovers active mirrors via `all.api.radio-browser.info` DNS lookup with static mirror fallbacks, filters out codecs unsupported by JavaFX Media (e.g., OGG/Opus/FLAC unless HLS), caches directory responses for 15 minutes, and asynchronously pings `/json/url/{stationuuid}` on station playback.
+    - Discovers active mirrors via `all.api.radio-browser.info` DNS lookup with static mirror fallbacks, filters out codecs unsupported by JavaFX Media (e.g., OGG/Opus/FLAC unless HLS), caches directory responses for 15 minutes, and asynchronously pings `/json/url/{stationuuid}` per Radio Browser etiquette.
 
-## Phase 5 — SoundPulse Extras
+19. **Unified Radio Persistence (`StationVaultStore` & `M3uCodec`)**
+    - Persists favorite radio stations, 6 quick-tune preset slots (populated automatically from favorites), and a deduplicated 20-entry listening history under `~/.daypulse/`, paired with UTF-8 `#EXTM3U` import/export via `M3uCodec`.
 
-19. **Optional Jamendo API v3.0 & Graceful Missing-Key Workflow (`JamendoSource`)**
-    - Uses Jamendo's official `/v3.0/tracks/` endpoint with `audioformat=mp32` and `include=licenses`, resolving the optional read-only `client_id` cleanly from `~/.daypulse/secrets.json` (Settings UI or inline Setup Card) or `DAYPULSE_JAMENDO_CLIENT_ID`.
-    - When no Client ID is saved, `JamendoSource` throws `MissingClientIdException` and SoundPulse swaps in a non-blocking Setup Card while Local Library, Radio Browser, Playlists, Favorites, M3U import/export, 10-band EQ, visualizer, and Weather Mood playback keep working completely normally. API JSON errors (e.g., code `5`/`11`) are never cached.
+20. **Thumbnail-Only Logo Cache & Adaptive Accent Tinting (`ArtworkCache`, `ArtColorExtractor`)**
+    - `ArtworkCache` downloads bounded station favicon images (`<= 2 MB`, 7-day TTL) into `~/.daypulse/cache/artwork/` over `HttpGateway` and explicitly refuses to persist HTML pages or remote audio streams.
+    - `ArtColorExtractor` extracts dominant colors via `PixelReader`—filtering out near-black, near-white, and desaturated pixels—to tint visualizers and gradient fallbacks deterministically when a station lacks a favicon.
 
-20. **Local Playlists, Favorites & UTF-8 M3U Interoperability (`PlaylistStore`, `M3uCodec`)**
-    - Stores custom playlists under `~/.daypulse/playlists/<id>.json` and hearted tracks in `~/.daypulse/favorites.json` via the shared `TrackEntry` snapshot model, alongside a dedicated `M3uCodec` using `BufferedReader`/`BufferedWriter` and `java.nio` paths to import and export `#EXTM3U`/`#EXTINF` files cleanly across local files and HTTPS streams.
-
-21. **Thumbnail-Only Artwork Cache & Adaptive Accent Tinting (`ArtworkCache`, `ArtColorExtractor`)**
-    - `ArtworkCache` downloads bounded thumbnail images (`<= 2 MB`, 7-day TTL) into `~/.daypulse/cache/artwork/` over `HttpGateway` and explicitly refuses to persist HTML pages or remote audio streams.
-    - `ArtColorExtractor` samples loaded cover art (or `Media` metadata `image`) via `PixelReader`—filtering out near-black, near-white, and desaturated pixels—to tint Now Playing glow, the active `Visualizer`, and the `MiniPlayer`, falling back deterministically from track-title hashes when no cover image is present.
-
-22. **Data-Driven Weather Soundtrack (`WeatherMoodMapper` & `mood-tags.json`)**
-    - `WeatherMoodMapper` loads weather/phase mood pairings from `/data/mood-tags.json`, powering a clickable soundtrack chip on `MorningPulseModule` that publishes a `MoodSoundtrackRequested` event to switch workspaces and start fitting audio using Jamendo (when configured) -> Radio Browser -> Local Library fallback order.
+21. **Data-Driven Weather Radio Moods (`WeatherMoodMapper` & `mood-tags.json`)**
+    - `WeatherMoodMapper` loads weather/phase mood pairings from `/data/mood-tags.json`, powering the clickable mood chip on `MorningPulseModule` (`MoodSoundtrackRequested`) to pick the highest-rated working radio station matching the current weather and solar phase.
 
 ## Phase 6 — CookShift
 
@@ -138,6 +132,16 @@
 34. **Unified City Propagation & Live Audio/Timeline Sync (`MorningPulseModule`, `CookShiftModule`, `VeriReadModule`, `SoundPulseModule`)**
     - Wired `SettingsChanged` and `WeatherUpdated` across modules: changing home city now refreshes Morning Pulse forecasts (even before `loadedCity` finishes), updates `VitalityModule` sunrise/sunset daylight bands, aligns `CookShiftModule`'s Kitchen Timeline clock to the city timezone, refreshes `VeriReadModule`'s relative timestamps/loading indicator, and updates SoundPulse's clickable `"City Mood"` chip.
     - Added macOS native bundle packaging (`scripts/package-macos.sh`) alongside complete Mermaid architecture diagrams (`docs/ARCHITECTURE.md`) and examiner defense notes (`docs/VIVA_NOTES.md`).
+
+## Phase 10 — Radio-Only SoundPulse Refinement (`radio-only` branch)
+
+35. **Key-Free Radio-Only Architecture (`Station`, `StationSource`, `CuratedStationSource`)**
+    - Removed file-based local scanning, third-party key stores, and track queue/shuffle/repeat mechanics so DayPulse functions as a cohesive zero-key live radio companion without storing secrets or managing file-tree libraries.
+    - Introduced the immutable `Station` record and `StationSource` interface implemented by `RadioBrowserSource` (live directory) and `CuratedStationSource` (bundled 20-station catalog checked reachable against live stream headers on `2026-12-05`).
+    - Simplified `PlayerEngine` to manage live station tuning, exponential reconnect backoff (`1, 2, 4, 8 s`, max 5 tries) with a `"Try a similar station"` action, daily per-station listening stats in `DailyRecord`, 6 quick-tune favorite presets (`1–6`), and a visual FM dial (`TuningDialCanvas`) with non-audio shimmer while buffering.
+
+36. **Native JavaFX Stream Metadata Without Custom ICY Parsing (`JavaFxAudioBackend`)**
+    - Observed live Shoutcast/Icecast HTTP streams rely on inline byte-interleaved ICY metadata frames that require custom socket framing if parsed manually. Per design constraints, `JavaFxAudioBackend` listens strictly to JavaFX `Media.getMetadata()` changes (`MapChangeListener`) to surface native container/stream song titles when exposed by JavaFX Media, and cleanly omits the song-title banner otherwise without adding a custom ICY stream parser.
 
 
 

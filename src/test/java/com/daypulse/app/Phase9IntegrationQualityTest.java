@@ -5,7 +5,6 @@ import com.daypulse.core.CityLocation;
 import com.daypulse.core.DemoOverrides;
 import com.daypulse.core.ThemeMode;
 import com.daypulse.data.JsonStore;
-import com.daypulse.data.SecretsStore;
 import com.daypulse.data.Vault;
 import com.daypulse.net.FakeHttpGateway;
 import com.daypulse.sound.MoodProfile;
@@ -29,9 +28,8 @@ import java.util.regex.Pattern;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Phase 9 automated quality guardrails verifying WCAG AA contrast tokens,
- * strict non-judgmental wording across UI/docs, city-change time/sky/mood alignment,
- * and offline graceful degradation without exceptions or crashes.
+ * Automated quality guardrails verifying WCAG AA contrast tokens, strict wording rules,
+ * zero leftover removed music/API-key references, city-change synchronization, and offline stability.
  */
 class Phase9IntegrationQualityTest {
 
@@ -73,19 +71,24 @@ class Phase9IntegrationQualityTest {
                 Path.of("src/main/java/com/daypulse/web"));
 
         for (Path root : dirs) {
-            if (Files.isRegularFile(root)) {
-                checkNoMatch(root, forbidden);
-            } else if (Files.isDirectory(root)) {
-                try (var stream = Files.walk(root)) {
-                    for (Path p : stream.filter(Files::isRegularFile).toList()) {
-                        String name = p.getFileName().toString().toLowerCase();
-                        if (name.endsWith(".md") || name.endsWith(".css") || name.endsWith(".html")
-                                || name.endsWith(".json") || name.endsWith(".java")) {
-                            checkNoMatch(p, forbidden);
-                        }
-                    }
-                }
-            }
+            checkTreeMatchesZero(root, forbidden, "Forbidden word");
+        }
+    }
+
+    @Test
+    void productionCodeAndDocsContainZeroRemovedMusicOrKeyReferences() throws Exception {
+        Pattern removed = Pattern.compile(
+                "(Jamendo|SecretsStore|secrets\\.json|LocalLibrarySource|LocalTrack|RemoteTrack|"
+                        + "PlaybackQueue|PlaylistStore|RepeatMode|ShuffleStrategy|MissingClientIdException|"
+                        + "musicFolders|MusicSource)");
+        List<Path> dirs = List.of(
+                Path.of("README.md"),
+                Path.of("docs"),
+                Path.of("src/main/java"),
+                Path.of("src/main/resources"));
+
+        for (Path root : dirs) {
+            checkTreeMatchesZero(root, removed, "Removed feature reference");
         }
     }
 
@@ -94,21 +97,18 @@ class Phase9IntegrationQualityTest {
         Clock clock = Clock.fixed(Instant.parse("2026-12-05T14:00:00Z"), java.time.ZoneOffset.UTC);
         JsonStore json = new JsonStore();
         Vault vault = new Vault(tempDir, json, clock);
-        SecretsStore secrets = new SecretsStore(tempDir, json, clock);
         AppEventBus bus = new AppEventBus();
         FakeHttpGateway fakeHttp = new FakeHttpGateway();
 
-        AppContext ctx = new AppContext(clock, vault, json, secrets, bus, fakeHttp);
+        AppContext ctx = new AppContext(clock, vault, json, bus, fakeHttp);
         try {
             CityLocation london = new CityLocation("London", "United Kingdom", 51.5072, -0.1276, "Europe/London");
             ctx.updateSettings(ctx.getSettings().withCity(london));
 
-            // London in December 14:00 UTC is 14:00 Europe/London -> DAY / LIGHT auto theme
             assertEquals(london, ctx.getSettings().city());
             assertEquals(14, TimeUtil.nowInZone(clock, ctx.getSettings().city().zoneId()).getHour());
             assertEquals(ThemeMode.LIGHT, ctx.resolveActiveThemeMode());
 
-            // Switching to Tokyo at 14:00 UTC -> 23:00 Asia/Tokyo -> NIGHT / DARK auto theme
             CityLocation tokyo = new CityLocation("Tokyo", "Japan", 35.6762, 139.6503, "Asia/Tokyo");
             ctx.updateSettings(ctx.getSettings().withCity(tokyo));
             LocalTime tokyoLocal = TimeUtil.nowInZone(clock, ctx.getSettings().city().zoneId()).toLocalTime();
@@ -125,7 +125,6 @@ class Phase9IntegrationQualityTest {
             assertEquals("Lo-fi / Chill", mood.displayLabel());
             assertEquals("lofi", mood.primaryTag());
 
-            // Simulated offline + cache clear stays safe with zero crashes
             ctx.updateDemoOverrides(new DemoOverrides(
                     DemoOverrides.WeatherConditionOverride.LIVE,
                     DemoOverrides.AqiOverride.LIVE,
@@ -138,11 +137,27 @@ class Phase9IntegrationQualityTest {
         }
     }
 
-    private static void checkNoMatch(Path file, Pattern forbidden) throws Exception {
+    private static void checkTreeMatchesZero(Path root, Pattern pattern, String label) throws Exception {
+        if (Files.isRegularFile(root)) {
+            checkNoMatch(root, pattern, label);
+        } else if (Files.isDirectory(root)) {
+            try (var stream = Files.walk(root)) {
+                for (Path p : stream.filter(Files::isRegularFile).toList()) {
+                    String name = p.getFileName().toString().toLowerCase();
+                    if (name.endsWith(".md") || name.endsWith(".css") || name.endsWith(".html")
+                            || name.endsWith(".json") || name.endsWith(".java")) {
+                        checkNoMatch(p, pattern, label);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void checkNoMatch(Path file, Pattern forbidden, String label) throws Exception {
         String content = Files.readString(file);
         Matcher m = forbidden.matcher(content);
         if (m.find()) {
-            fail("Forbidden word '" + m.group() + "' found in " + file);
+            fail(label + " '" + m.group() + "' found in " + file);
         }
     }
 

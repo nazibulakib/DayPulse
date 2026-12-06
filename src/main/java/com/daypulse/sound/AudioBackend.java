@@ -3,19 +3,17 @@ package com.daypulse.sound;
 import java.util.Map;
 
 /**
- * Abstraction over the audio playback engine so {@link PlayerEngine} stays decoupled
- * from JavaFX {@code MediaPlayer} and can be unit-tested deterministically.
+ * Abstraction over low-level live-radio audio playback so {@link PlayerEngine} works with
+ * both JavaFX {@code MediaPlayer} and deterministic unit-test doubles without real audio hardware.
  */
 public interface AudioBackend {
 
     interface Listener {
-        void onReady(long durationMillis, Map<String, Object> metadata);
+        void onReady(Map<String, Object> metadata);
 
-        void onPosition(long positionMillis);
+        void onStreamMetadata(Map<String, Object> metadata);
 
         void onBuffering(boolean buffering);
-
-        void onEndOfMedia();
 
         void onSpectrum(float[] normalizedBands);
 
@@ -23,20 +21,17 @@ public interface AudioBackend {
     }
 
     void open(
-            Track track,
+            Station station,
             Listener listener,
             double effectiveVolume,
             boolean muted,
-            Equalizer equalizer,
-            long startPositionMillis);
+            Equalizer equalizer);
 
     void play();
 
     void pause();
 
     void stop();
-
-    void seekMillis(long positionMillis);
 
     void setVolume(double effectiveVolume);
 

@@ -1,13 +1,13 @@
 package com.daypulse.sound;
 
 import javafx.application.Platform;
+import javafx.collections.MapChangeListener;
 import javafx.collections.ObservableList;
 import javafx.scene.media.AudioEqualizer;
 import javafx.scene.media.EqualizerBand;
 import javafx.scene.media.Media;
 import javafx.scene.media.MediaException;
 import javafx.scene.media.MediaPlayer;
-import javafx.util.Duration;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -15,34 +15,32 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Production {@link AudioBackend} backed by JavaFX {@link MediaPlayer}.
- * Holds a strong reference to the active player, disposes the prior player on
- * every track switch, reapplies volume/EQ/spectrum settings, and copies off-thread
- * spectrum data safely to the JavaFX Application Thread.
+ * Production {@link AudioBackend} backed by JavaFX {@link MediaPlayer} for live internet radio streams.
+ * Holds a strong reference to the active player, disposes the prior player on every station switch,
+ * reads container metadata if JavaFX {@code Media} surfaces it natively (no custom ICY parser),
+ * and copies/normalizes off-thread spectrum bands safely before marshaling to the FX thread.
  */
 public class JavaFxAudioBackend implements AudioBackend {
 
     private static final Logger LOG = Logger.getLogger(JavaFxAudioBackend.class.getName());
 
-    // Strong reference prevents GC from stopping active playback.
     private MediaPlayer activePlayer;
     private Listener currentListener;
     private boolean disposedCurrent = true;
 
     @Override
     public void open(
-            Track track,
+            Station station,
             Listener listener,
             double effectiveVolume,
             boolean muted,
-            Equalizer equalizer,
-            long startPositionMillis) {
+            Equalizer equalizer) {
         dispose();
         this.currentListener = listener;
         this.disposedCurrent = false;
 
         try {
-            Media media = new Media(track.getMediaUri());
+            Media media = new Media(station.effectiveStreamUrl());
             MediaPlayer player = new MediaPlayer(media);
             this.activePlayer = player;
 
@@ -53,26 +51,24 @@ public class JavaFxAudioBackend implements AudioBackend {
             player.setAudioSpectrumInterval(0.05);
             applyEqualizerToPlayer(player, equalizer);
 
-            media.setOnError(() -> notifyError(player, media.getError(), "Media load error"));
+            media.setOnError(() -> notifyError(player, media.getError(), "Stream load error"));
             player.setOnError(() -> notifyError(player, player.getError(), "Playback error"));
 
+            media.getMetadata().addListener((MapChangeListener<String, Object>) change -> {
+                if (player == activePlayer && !disposedCurrent && listener != null) {
+                    listener.onStreamMetadata(new HashMap<>(media.getMetadata()));
+                }
+            });
+
             player.setOnReady(() -> {
-                if (player != activePlayer || disposedCurrent) {
+                if (player != activePlayer || disposedCurrent || listener == null) {
                     return;
                 }
-                if (startPositionMillis > 0 && track.isSeekable()) {
-                    player.seek(Duration.millis(startPositionMillis));
-                }
-                Duration total = media.getDuration();
-                long durationMs = (total != null && !total.isUnknown() && !total.isIndefinite())
-                        ? (long) total.toMillis()
-                        : -1L;
-                Map<String, Object> metaCopy = new HashMap<>(media.getMetadata());
-                listener.onReady(durationMs, metaCopy);
+                listener.onReady(new HashMap<>(media.getMetadata()));
             });
 
             player.statusProperty().addListener((obs, oldStatus, newStatus) -> {
-                if (player != activePlayer || disposedCurrent) {
+                if (player != activePlayer || disposedCurrent || listener == null) {
                     return;
                 }
                 if (newStatus == MediaPlayer.Status.STALLED) {
@@ -84,24 +80,12 @@ public class JavaFxAudioBackend implements AudioBackend {
                 }
             });
 
-            player.currentTimeProperty().addListener((obs, oldTime, newTime) -> {
-                if (player != activePlayer || disposedCurrent || newTime == null) {
-                    return;
-                }
-                listener.onPosition((long) newTime.toMillis());
-            });
-
-            player.setOnEndOfMedia(() -> {
-                if (player == activePlayer && !disposedCurrent) {
-                    listener.onEndOfMedia();
-                }
-            });
+            player.setOnEndOfMedia(() -> notifyError(player, null, "Live stream ended unexpectedly"));
 
             player.setAudioSpectrumListener((timestamp, duration, magnitudes, phases) -> {
-                if (player != activePlayer || disposedCurrent) {
+                if (player != activePlayer || disposedCurrent || listener == null) {
                     return;
                 }
-                // Copy and normalize immediately off the FX thread because JavaFX reuses magnitudes[].
                 float[] normalized = SpectrumNormalizer.normalize(
                         magnitudes, SpectrumNormalizer.DEFAULT_THRESHOLD_DB);
                 Platform.runLater(() -> {
@@ -111,9 +95,9 @@ public class JavaFxAudioBackend implements AudioBackend {
                 });
             });
         } catch (Exception ex) {
-            LOG.log(Level.WARNING, "Failed opening track " + track.getMediaUri(), ex);
+            LOG.log(Level.WARNING, "Failed opening radio stream " + station.effectiveStreamUrl(), ex);
             if (listener != null) {
-                listener.onError("Could not open audio stream: " + ex.getMessage());
+                listener.onError("Could not open radio stream: " + ex.getMessage());
             }
         }
     }
@@ -136,13 +120,6 @@ public class JavaFxAudioBackend implements AudioBackend {
     public void stop() {
         if (activePlayer != null) {
             activePlayer.stop();
-        }
-    }
-
-    @Override
-    public void seekMillis(long positionMillis) {
-        if (activePlayer != null) {
-            activePlayer.seek(Duration.millis(Math.max(0L, positionMillis)));
         }
     }
 
@@ -198,16 +175,14 @@ public class JavaFxAudioBackend implements AudioBackend {
         }
     }
 
-    private void notifyError(MediaPlayer source, MediaException err, String fallback) {
-        if (source != activePlayer || disposedCurrent) {
+    private void notifyError(MediaPlayer player, MediaException error, String fallback) {
+        if (player != activePlayer || disposedCurrent || currentListener == null) {
             return;
         }
-        String msg = (err != null && err.getMessage() != null && !err.getMessage().isBlank())
-                ? err.getMessage()
+        String msg = (error != null && error.getMessage() != null && !error.getMessage().isBlank())
+                ? error.getMessage()
                 : fallback;
-        if (currentListener != null) {
-            currentListener.onError(msg);
-        }
+        currentListener.onError(msg);
     }
 
     private static double clampUnit(double value) {

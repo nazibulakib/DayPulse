@@ -1,5 +1,7 @@
 package com.daypulse.core;
 
+import com.daypulse.sound.MoodProfile;
+
 import java.time.Instant;
 import java.time.LocalTime;
 
@@ -13,7 +15,7 @@ public sealed interface DayPulseEvent permits
         DayPulseEvent.ArticleRead,
         DayPulseEvent.FocusSessionCompleted,
         DayPulseEvent.RecipeScaled,
-        DayPulseEvent.TrackStarted,
+        DayPulseEvent.StationTuned,
         DayPulseEvent.PlaybackStateChanged,
         DayPulseEvent.ListeningLogged,
         DayPulseEvent.KitchenAlertFired,
@@ -45,8 +47,7 @@ public sealed interface DayPulseEvent permits
 
     record RecipeScaled(Instant occurredAt, String recipeTitle, int servings) implements DayPulseEvent {}
 
-    record TrackStarted(Instant occurredAt, String trackTitle, String artist, String sourceLabel)
-            implements DayPulseEvent {}
+    record StationTuned(Instant occurredAt, com.daypulse.sound.Station station) implements DayPulseEvent {}
 
     record PlaybackStateChanged(Instant occurredAt, String stateName) implements DayPulseEvent {}
 
@@ -61,8 +62,16 @@ public sealed interface DayPulseEvent permits
     record StreakUpdated(Instant occurredAt, StreakState streakState, DailyRecord todayRecord)
             implements DayPulseEvent {}
 
-    record MoodSoundtrackRequested(Instant occurredAt, com.daypulse.sound.MoodProfile mood, boolean switchWorkspace)
-            implements DayPulseEvent {}
+    record MoodSoundtrackRequested(
+            Instant occurredAt,
+            MoodProfile mood,
+            boolean switchWorkspace,
+            int presetSlot) implements DayPulseEvent {
+
+        public MoodSoundtrackRequested(Instant occurredAt, MoodProfile mood, boolean switchWorkspace) {
+            this(occurredAt, mood, switchWorkspace, 0);
+        }
+    }
 
     record OpenSettingsRequested(Instant occurredAt)
             implements DayPulseEvent {}

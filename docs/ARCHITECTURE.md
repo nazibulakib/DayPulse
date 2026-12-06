@@ -1,6 +1,6 @@
 # DayPulse Architecture Guide
 
-DayPulse follows a clean, layered desktop architecture structured around an OOP core engine (`com.daypulse.core`, `com.daypulse.data`, `com.daypulse.net`), domain service packages (`weather`, `read`, `cook`, `vitality`, `sound`, `web`), reusable JavaFX UI primitives (`ui`), and five workspace modules orchestrated by the Daily Rhythm Hub shell (`app`, `module`).
+DayPulse follows a clean, layered desktop architecture structured around an OOP core engine (`com.daypulse.core`, `com.daypulse.data`, `com.daypulse.net`), domain service packages (`weather`, `read`, `cook`, `vitality`, `sound`, `web`), reusable JavaFX UI primitives (`ui`), and five workspace modules orchestrated by the Daily Rhythm Hub shell (`app`, `module`), operating with **zero API keys**.
 
 **Strict Layer Boundary:** UI classes (`module`, `ui`, `app`) never execute raw HTTP calls, file writes, or direct `MediaPlayer` lifecycles. Every module calls typed domain services, which depend exclusively on interfaces injected via `AppContext`.
 
@@ -17,12 +17,12 @@ DayPulse follows a clean, layered desktop architecture structured around an OOP 
 | `com.daypulse.read` | `FeedService`, `ArticleExtractor`, `AnalysisAxis` hierarchy, `LanguageAnalyzer`, `WikipediaService`, `RsvpController` |
 | `com.daypulse.cook` | `RecipeSource`, `TheMealDbRecipeSource`, `RecipeScraper`, `IngredientParser`, `RecipeScaler`, `AirFryerConverter`, `IngredientSubstituter`, `NutritionService`, `TimelineScheduler`, `TimelineRunner` |
 | `com.daypulse.vitality` | `Beverage` hierarchy, `BeverageCatalog`, `CaffeineModel`, `SleepVerdict`, `FocusTimer` |
-| `com.daypulse.sound` | `MusicSource` hierarchy, `Track` hierarchy, `AudioBackend`, `PlayerEngine`, `PlaybackQueue`, `PlaylistStore`, `M3uCodec`, `Equalizer`, `SleepTimer`, `MoodMapper`, `ArtworkCache`, `ArtColorExtractor` |
+| `com.daypulse.sound` | `Station` record, `StationSource` (`RadioBrowserSource`, `CuratedStationSource`), `StationFilter`, `AudioBackend`, `PlayerEngine` (reconnect backoff + ducking), `StationVaultStore`, `M3uCodec`, `Equalizer`, `SleepTimer`, `MoodMapper`, `ArtworkCache`, `ArtColorExtractor` |
 | `com.daypulse.web` | `DigestBuilder` (inline SVG + CSP HTML), `WebViewFactory` (JS off, external link guard), `HtmlEscape` |
-| `com.daypulse.data` | `Vault`, `AtomicFiles`, `CacheStore<T>`, `JsonStore`, `SecretsStore` |
+| `com.daypulse.data` | `Vault`, `AtomicFiles`, `CacheStore<T>`, `JsonStore` |
 | `com.daypulse.net` | `HttpGateway` interface, `JdkHttpGateway` (timeouts, retries, 3 MB cap, http/https guard) |
-| `com.daypulse.ui` | Design-system components (`GlassPane`, `FloatingDock`, `MiniPlayer`, `Card`, `Chip`, `Skeleton`, `Toast`) and Canvas renderers |
-| `com.daypulse.util` | `AppLogging`, `Result<T>`, `TimeUtil`, typed domain exceptions (`NetworkUnavailableException`, `ParseFailedException`, `VaultException`, `MissingClientIdException`) |
+| `com.daypulse.ui` | Design-system components (`GlassPane`, `FloatingDock`, `MiniPlayer`, `TuningDialCanvas`, `Chip`, `Card`, `Skeleton`, `Toast`) and Canvas renderers |
+| `com.daypulse.util` | `AppLogging`, `Result<T>`, `TimeUtil`, typed domain exceptions (`NetworkUnavailableException`, `ParseFailedException`, `VaultException`) |
 
 ---
 
@@ -109,45 +109,41 @@ classDiagram
     RecipeSource <|.. TheMealDbRecipeSource
     RecipeSource <|.. RecipeScraper
 
-    class MusicSource {
+    class StationSource {
         <<interface>>
-        +browse(String, String, String) List~Track~
+        +fetchStations(StationQuery) List~Station~
     }
-    MusicSource <|.. LocalLibrarySource
-    MusicSource <|.. RadioBrowserSource
-    MusicSource <|.. JamendoSource
+    StationSource <|.. RadioBrowserSource
+    StationSource <|.. CuratedStationSource
 
-    class Track {
-        <<abstract>>
-        +isSeekable()* boolean
-        +isLiveStream()* boolean
-        +getDurationMillis()* long
+    class MoodMapper {
+        <<interface>>
+        +mapMood(WeatherCondition, SkyPhase) MoodProfile
     }
-    Track <|-- LocalTrack
-    Track <|-- RemoteTrack
-    Track <|-- RadioStationTrack
+    MoodMapper <|.. WeatherMoodMapper
 
     class AudioBackend {
         <<interface>>
-        +open(Track, Listener, ...) void
+        +open(Station, Listener, ...) void
         +play() void
         +pause() void
         +dispose() void
     }
     AudioBackend <|.. JavaFxAudioBackend
     PlayerEngine --> AudioBackend
-    PlayerEngine --> PlaybackQueue
+    PlayerEngine --> StationVaultStore
 
     class Visualizer {
         <<abstract>>
         +render(...) void
         #drawFrame(...)* void
     }
-    Visualizer <|-- BarsVisualizer
     Visualizer <|-- CircularVisualizer
+    Visualizer <|-- BarsVisualizer
     Visualizer <|-- WaveVisualizer
     SoundPulseModule --> PlayerEngine
     SoundPulseModule --> Visualizer
+    SoundPulseModule --> StationSource
 ```
 
 ---
@@ -204,10 +200,10 @@ sequenceDiagram
     end
     Bg-->>Mod: Platform.runLater -> renderCurrentState() + StripChart + CommuteAdvisor
     Mod->>Bus: publish(WeatherUpdated)
-    Bus-->>UI: Update SkyState, Auto Theme, Vitality daylight band, SoundPulse city mood chip
+    Bus-->>UI: Update SkyState, Auto Theme, Vitality daylight band, SoundPulse mood chip
 ```
 
-### 3. Track Playback, Disposal & Spectrum Rendering
+### 3. Live Radio Tuning, Reconnect Backoff & Spectrum Rendering
 
 ```mermaid
 sequenceDiagram
@@ -218,20 +214,25 @@ sequenceDiagram
     participant Bus as AppEventBus
     participant Mini as MiniPlayer
 
-    UI->>Eng: playTracks(list, idx)
-    Eng->>Back: open(track, callbacks, volume, muted, eq, 0)
+    UI->>Eng: tune(station)
+    Eng->>Eng: Record history (max 20) + reset reconnect counter
+    Eng->>Back: open(station, callbacks, volume, muted, eq)
     Back->>Back: dispose() prior MediaPlayer first
-    Back->>MP: new MediaPlayer(Media) + applyEqualizer + AudioSpectrumListener
+    Back->>MP: new MediaPlayer(Media(resolvedUrl)) + AudioEqualizer + AudioSpectrumListener
     Back->>MP: play()
-    Eng->>Bus: publish(PlaybackStateChanged / TrackStarted)
-    Bus-->>Mini: Update pill artwork, title, play/pause state
+    Eng->>Bus: publish(StationTuned) + RadioBrowser click etiquette (/json/url/uuid)
+    Bus-->>Mini: Update logo, name, pulsing LIVE badge, inline volume
+    alt Stream drops / Media error
+        MP-->>Eng: onError()
+        Eng->>Eng: Exponential backoff (1s, 2s, 4s, 8s; max 5 retries)
+        opt Exhausts 5 retries
+            Eng-->>UI: onReconnectExhausted -> offer "Try a similar station"
+        end
+    end
     loop Every ~50 ms (background audio thread)
         MP-->>Back: spectrumDataUpdate(magnitudes[])
         Back->>Back: Copy & normalize dB -> [0..1] off FX thread
         Back->>Eng: Platform.runLater -> onSpectrum(normalized[])
-    end
-    loop 60 FPS while SoundPulse visible & !ReduceMotion
-        UI->>UI: visualizer.render(latestSpectrum)
     end
 ```
 
@@ -252,9 +253,9 @@ sequenceDiagram
     Overlay->>Overlay: Lazy WebViewFactory.createHardenedWebView(JS=false)
     Overlay->>Reg: getModules()
     loop For each DigestContributor
-        Reg-->>Overlay: toDigestSection()
+        Reg-->>Overlay: toDigestSection() (incl. stations tuned, minutes, top station)
     end
-    Overlay->>Builder: buildHtml(city, date, theme, streak, metrics, sections, false)
+    Overlay->>Builder: buildHtml(city, date, theme, streak, metrics, sections)
     Builder->>Builder: Escapes text, Jsoup Safelist sanitize, inlines CSS + print.css + inline SVG + CSP meta
     Builder-->>Overlay: Complete standalone HTML5 string
     Overlay->>WV: getEngine().loadContent(html)
@@ -262,7 +263,6 @@ sequenceDiagram
         WV->>Overlay: Intercept https:// navigation -> cancel internal load
         Overlay->>Host: HostServices.showDocument(url)
     else User clicks Export .html
-        Overlay->>Builder: buildHtml(..., forPrintOrExport=true)
         Overlay->>Overlay: Atomic write standalone .html (zero network requests)
     end
 ```

@@ -105,6 +105,7 @@ public class VitalityModule extends DayPulseModule {
     private Label breakReminderLabel;
     private Label outdoorSlotSuggestionLabel;
     private CheckBox playFocusMusicCheck;
+    private ComboBox<String> focusRadioChoiceCombo;
     private CheckBox lowerBreakMusicCheck;
 
     private int focusMinutesToday = 0;
@@ -382,9 +383,17 @@ public class VitalityModule extends DayPulseModule {
         outdoorSlotSuggestionLabel.getStyleClass().addAll("type-12", "text-muted");
         outdoorSlotSuggestionLabel.setWrapText(true);
 
-        playFocusMusicCheck = new CheckBox("Play focus music when sprint starts");
+        playFocusMusicCheck = new CheckBox("Play focus radio when sprint starts");
         playFocusMusicCheck.getStyleClass().addAll("dp-check", "type-12");
-        lowerBreakMusicCheck = new CheckBox("Lower music during breaks");
+        focusRadioChoiceCombo = new ComboBox<>(FXCollections.observableArrayList(
+                "Mood Match (Focus)", "Preset 1", "Preset 2", "Preset 3", "Preset 4", "Preset 5", "Preset 6"));
+        focusRadioChoiceCombo.getStyleClass().add("dp-combo");
+        focusRadioChoiceCombo.setValue("Mood Match (Focus)");
+        focusRadioChoiceCombo.setAccessibleText("Focus sprint radio source");
+        HBox focusRadioRow = new HBox(8, playFocusMusicCheck, focusRadioChoiceCombo);
+        focusRadioRow.setAlignment(Pos.CENTER_LEFT);
+
+        lowerBreakMusicCheck = new CheckBox("Lower radio volume during breaks");
         lowerBreakMusicCheck.getStyleClass().addAll("dp-check", "type-12");
         lowerBreakMusicCheck.setSelected(true);
         lowerBreakMusicCheck.selectedProperty().addListener((o, ov, selected) -> {
@@ -399,7 +408,7 @@ public class VitalityModule extends DayPulseModule {
                 btnRow,
                 breakReminderLabel,
                 outdoorSlotSuggestionLabel,
-                playFocusMusicCheck,
+                focusRadioRow,
                 lowerBreakMusicCheck);
         return card;
     }
@@ -560,10 +569,15 @@ public class VitalityModule extends DayPulseModule {
             focusTimer.startSprint(mins);
             context.getPlayerEngine().setSustainedAttenuation(1.0);
             if (playFocusMusicCheck.isSelected()) {
+                String choice = focusRadioChoiceCombo != null ? focusRadioChoiceCombo.getValue() : "";
+                int presetSlot = choice != null && choice.startsWith("Preset ")
+                        ? Integer.parseInt(choice.substring("Preset ".length()).trim())
+                        : 0;
                 context.getEventBus().publish(new DayPulseEvent.MoodSoundtrackRequested(
                         context.getClock().instant(),
-                        new MoodProfile("focus", "Focus Flow", "Matched calm music for your focus sprint"),
-                        false));
+                        new MoodProfile("focus", "Focus Flow", "Matched ambient/lofi radio for focus sprints"),
+                        false,
+                        presetSlot));
             }
             breakReminderLabel.setVisible(false);
             breakReminderLabel.setManaged(false);

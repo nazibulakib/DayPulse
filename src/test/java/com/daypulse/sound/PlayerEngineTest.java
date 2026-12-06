@@ -16,6 +16,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -51,15 +52,28 @@ class PlayerEngineTest {
         }
     }
 
-    private static LocalTrack local(int i) {
-        return new LocalTrack("/tmp/track" + i + ".mp3", "Song " + i, "Artist " + i, "", 180_000);
+    private static Station station(int i) {
+        return new Station(
+                "uuid-" + i,
+                "Radio " + i,
+                "https://stream" + i + ".example.org/live.mp3",
+                "https://stream" + i + ".example.org/live.mp3",
+                "",
+                "BD",
+                "bengali",
+                "chill,ambient",
+                "MP3",
+                128,
+                100 + i,
+                true);
     }
 
     @Test
-    void handlesStateMachinePrev3sRuleThreeErrorsPauseDuckAndFiftyTrackLeakCheck() throws Exception {
+    void verifiesReconnectBackoffExhaustionDuckingFiftyDisposalsAndRestartPersistence() throws Exception {
         MutableClock clock = new MutableClock(Instant.parse("2026-12-05T12:00:00Z"));
         Vault vault = new Vault(tempDir, new JsonStore(), clock);
         PlayerStateStore store = new PlayerStateStore(vault, new JsonStore());
+        StationVaultStore stationVault = new StationVaultStore(vault);
         AppEventBus bus = new AppEventBus();
         FakeAudioBackend backend = new FakeAudioBackend();
 
@@ -67,61 +81,67 @@ class PlayerEngineTest {
         bus.subscribe(DayPulseEvent.ListeningLogged.class, logged::add);
 
         PlayerEngine engine = new PlayerEngine(backend, bus, clock, store, Runnable::run, false);
-        try {
-            Track t1 = local(1);
-            Track t2 = local(2);
-            Track t3 = local(3);
-            engine.playTracks(List.of(t1, t2, t3), 0);
+        engine.setStationVaultStore(stationVault);
+        engine.setReconnectBackoffMillisForTest(new long[] { 15L, 20L, 25L, 30L, 35L });
 
+        AtomicInteger exhaustedCount = new AtomicInteger();
+        engine.addObserver(new PlayerEngine.Observer() {
+            @Override
+            public void onReconnectExhausted(Station failedStation, String reason) {
+                exhaustedCount.incrementAndGet();
+            }
+        });
+
+        try {
+            // Production schedule contract: 1, 2, 4, 8 s up to 5 attempts
+            assertArrayEquals(new long[] { 1000L, 2000L, 4000L, 8000L, 8000L },
+                    PlayerEngine.RECONNECT_BACKOFF_MILLIS);
+            assertEquals(5, PlayerEngine.MAX_RECONNECT_ATTEMPTS);
+
+            Station s1 = station(1);
+            engine.tune(s1);
+            backend.simulateReady(Map.of("title", "Evening Lo-fi"));
             assertEquals(PlayerState.PLAYING, engine.getState());
+            assertEquals("Evening Lo-fi", engine.getStreamTitle());
             assertTrue(backend.isPlaying());
 
-            // Previous restarts current track if > 3s in
-            backend.simulatePosition(4500L);
-            engine.previous();
-            assertEquals(0L, backend.getCurrentPositionMillis());
-            assertEquals(t1, engine.getCurrentTrack().orElseThrow());
-
-            // Previous under 3s from track 2 steps back to track 1
-            engine.next();
-            assertEquals(t2, engine.getCurrentTrack().orElseThrow());
-            backend.simulatePosition(1200L);
-            engine.previous();
-            assertEquals(t1, engine.getCurrentTrack().orElseThrow());
-
-            // Duck lowers volume and restores after duration
+            // Duck lowers volume cleanly and restores
             engine.setVolume(0.8);
             engine.duck(0.25, 220L);
             assertEquals(0.2, backend.getLastVolume(), 0.01);
             Thread.sleep(360L);
             assertEquals(0.8, backend.getLastVolume(), 0.01);
 
-            // Listening time heartbeat publishes at 30s+
+            // Listening heartbeat emits after 30s
             engine.onHeartbeatTick();
             clock.advance(Duration.ofSeconds(35));
             engine.onHeartbeatTick();
             assertEquals(1, logged.size());
             assertEquals(35L, logged.get(0).secondsAdded());
+            assertEquals("Radio 1", logged.get(0).sourceLabel());
 
-            // 3 consecutive errors stop auto-skipping and remain in ERROR
-            backend.simulateError("codec fail 1");
+            // 5 reconnect failures with backoff -> 6th error exhausts retries & moves to ERROR
+            int opensBeforeFail = backend.getOpenCount();
+            for (int attempt = 0; attempt < 5; attempt++) {
+                backend.simulateError("dropped-" + attempt);
+                assertEquals(PlayerState.BUFFERING, engine.getState());
+                Thread.sleep(65L);
+            }
+            assertEquals(opensBeforeFail + 5, backend.getOpenCount());
+            backend.simulateError("final-drop");
             assertEquals(PlayerState.ERROR, engine.getState());
-            engine.next();
-            backend.simulateError("codec fail 2");
-            backend.simulateError("codec fail 3");
-            backend.simulateError("codec fail 4");
-            assertEquals(PlayerState.ERROR, engine.getState());
+            assertEquals(1, exhaustedCount.get());
 
-            // 50 track switches dispose every previous MediaPlayer (zero leaks)
+            // 50 station switches dispose prior MediaPlayer every time (zero leaks)
             int disposalsBefore = backend.getDisposeCount();
             for (int i = 0; i < 50; i++) {
-                engine.playTracks(List.of(local(i)), 0);
+                engine.tune(station(i));
             }
             assertEquals(disposalsBefore + 50, backend.getDisposeCount());
 
-            // State persists and restores paused on fresh PlayerEngine
-            backend.simulateReady(240_000L, Map.of("title", "Updated Song", "artist", "ID3 Artist"));
-            backend.simulatePosition(42_000L);
+            // Last station persists paused on fresh engine restart
+            engine.tune(station(42));
+            backend.simulateReady(Map.of());
             engine.pause();
         } finally {
             engine.shutdown();
@@ -132,8 +152,8 @@ class PlayerEngineTest {
                 restoredBackend, new AppEventBus(), clock, store, Runnable::run, false);
         try {
             assertEquals(PlayerState.PAUSED, restored.getState());
-            assertEquals(42_000L, restored.getPositionMillis());
-            assertEquals("Updated Song", restored.getCurrentTrack().orElseThrow().getTitle());
+            assertEquals("Radio 42", restored.getCurrentStation().orElseThrow().name());
+            assertEquals(0.8, restored.getVolume(), 0.01);
         } finally {
             restored.shutdown();
         }

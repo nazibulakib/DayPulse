@@ -16,55 +16,63 @@ class M3uCodecTest {
     Path tempDir;
 
     @Test
-    void roundTripsMixedLocalAndRemoteTracks() throws Exception {
-        Path audio = tempDir.resolve("morning.mp3");
-        Files.writeString(audio, "fake-mp3-data", StandardCharsets.UTF_8);
+    void roundTripsFavoriteRadioStationsViaUtf8M3u() throws Exception {
+        Station s1 = new Station(
+                "58940095-dc8b-477f-a7e1-cbac01932f5c",
+                "Mellow Bangla",
+                "https://radio.mellowbangla.com/stream",
+                "https://radio.mellowbangla.com/stream",
+                "https://www.mellowbangla.com/icon.png",
+                "Bangladesh",
+                "bengali",
+                "bangla,folk",
+                "MP3",
+                192,
+                508,
+                true);
+        Station s2 = new Station(
+                "960cf833-0601-11e8-ae97-52543be04c81",
+                "SomaFM Groove Salad",
+                "https://ice4.somafm.com/groovesalad-128-mp3",
+                "https://ice4.somafm.com/groovesalad-128-mp3",
+                "https://somafm.com/img3/groovesalad-400.jpg",
+                "United States",
+                "english",
+                "ambient,chill",
+                "MP3",
+                128,
+                47957,
+                true);
 
-        LocalTrack local = new LocalTrack(audio.toString(), "Morning Song", "Artist A", "Album 1", 125_000L);
-        RemoteTrack remote = new RemoteTrack(
-                "jamendo:1630628",
-                "Morning Mist",
-                "Ketsa",
-                "Ambient Horizons",
-                "",
-                "https://prod-1.storage.jamendo.com/?trackid=1630628&format=mp32",
-                215_000L,
-                "Jamendo",
-                "CC BY-NC-ND 3.0");
-
-        Path m3uFile = tempDir.resolve("study-mix.m3u");
-        M3uCodec.write(m3uFile, "Study Mix", List.of(local, remote));
+        Path m3uFile = tempDir.resolve("favorites.m3u");
+        M3uCodec.write(m3uFile, "DayPulse Favorites", List.of(s1, s2));
 
         String raw = Files.readString(m3uFile, StandardCharsets.UTF_8);
         assertTrue(raw.startsWith("#EXTM3U"));
-        assertTrue(raw.contains("#PLAYLIST:Study Mix"));
-        assertTrue(raw.contains("#EXTINF:125,Artist A - Morning Song"));
-        assertTrue(raw.contains("#EXTINF:215,Ketsa - Morning Mist"));
+        assertTrue(raw.contains("#PLAYLIST:DayPulse Favorites"));
+        assertTrue(raw.contains("Mellow Bangla"));
 
-        List<Track> parsed = M3uCodec.read(m3uFile);
+        List<Station> parsed = M3uCodec.read(m3uFile);
         assertEquals(2, parsed.size());
-        assertInstanceOf(LocalTrack.class, parsed.get(0));
-        assertEquals("Morning Song", parsed.get(0).getTitle());
-        assertEquals("Artist A", parsed.get(0).getArtist());
-        assertEquals(125_000L, parsed.get(0).getDurationMillis());
-
-        assertInstanceOf(RemoteTrack.class, parsed.get(1));
-        assertEquals("Morning Mist", parsed.get(1).getTitle());
-        assertEquals("Ketsa", parsed.get(1).getArtist());
-        assertEquals("https://prod-1.storage.jamendo.com/?trackid=1630628&format=mp32", parsed.get(1).getMediaUri());
+        assertEquals("Mellow Bangla", parsed.get(0).name());
+        assertEquals("Bangladesh", parsed.get(0).country());
+        assertEquals(192, parsed.get(0).bitrate());
+        assertEquals("https://radio.mellowbangla.com/stream", parsed.get(0).effectiveStreamUrl());
+        assertEquals("SomaFM Groove Salad", parsed.get(1).name());
+        assertEquals("MP3", parsed.get(1).codec());
     }
 
     @Test
-    void readsRelativePathsAndHandlesBomSafely() throws Exception {
-        Path m3u = tempDir.resolve("relative.m3u");
+    void readsExternalBomM3uStreamsSafely() throws Exception {
+        Path m3u = tempDir.resolve("external.m3u");
         Files.writeString(m3u,
-                "\uFEFF#EXTM3U\n# Comment line\n#EXTINF:180,Lo-fi Track\nsub/chill.mp3\n",
+                "\uFEFF#EXTM3U\n# Comment\n#EXTINF:-1,Chill Stream — UK\nhttps://media-ssl.musicradio.com/ChillMP3\n",
                 StandardCharsets.UTF_8);
 
-        List<Track> tracks = M3uCodec.read(m3u);
-        assertEquals(1, tracks.size());
-        assertEquals("Lo-fi Track", tracks.get(0).getTitle());
-        assertEquals(tempDir.resolve("sub/chill.mp3").toAbsolutePath().toString(),
-                ((LocalTrack) tracks.get(0)).getFilePath());
+        List<Station> stations = M3uCodec.read(m3u);
+        assertEquals(1, stations.size());
+        assertEquals("Chill Stream", stations.get(0).name());
+        assertEquals("UK", stations.get(0).country());
+        assertTrue(stations.get(0).https());
     }
 }

@@ -51,7 +51,6 @@ class AtomicFilesAndVaultTest {
                 160,  // clamped to 130
                 true,
                 false,
-                List.of("/tmp/music"),
                 true);
 
         vault.saveSettings(custom);
@@ -63,7 +62,6 @@ class AtomicFilesAndVaultTest {
         assertEquals(130, loaded.textScalePercent());
         assertTrue(loaded.reduceMotion());
         assertTrue(loaded.onboardingCompleted());
-        assertEquals(List.of("/tmp/music"), loaded.musicFolders());
     }
 
     @Test

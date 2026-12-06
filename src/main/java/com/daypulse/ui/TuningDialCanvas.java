@@ -1,0 +1,170 @@
+package com.daypulse.ui;
+
+import com.daypulse.core.ThemeMode;
+import com.daypulse.sound.PlayerState;
+import com.daypulse.sound.Station;
+import javafx.animation.AnimationTimer;
+import javafx.geometry.VPos;
+import javafx.scene.canvas.Canvas;
+import javafx.scene.canvas.GraphicsContext;
+import javafx.scene.layout.StackPane;
+import javafx.scene.paint.Color;
+import javafx.scene.paint.CycleMethod;
+import javafx.scene.paint.LinearGradient;
+import javafx.scene.paint.Stop;
+import javafx.scene.text.Font;
+import javafx.scene.text.TextAlignment;
+
+import java.util.Locale;
+
+/**
+ * Animated FM-inspired frequency dial strip rendered during station tuning and live playback.
+ * Slides smoothly to the newly tuned station position and renders a visual-only shimmer while buffering
+ * (never emits synthetic static audio), halting its timer when hidden or under Reduce Motion.
+ */
+public class TuningDialCanvas extends StackPane {
+
+    private static final double MIN_MHZ = 88.0;
+    private static final double MAX_MHZ = 108.0;
+
+    private static final Color TRACK_DARK = Color.rgb(255, 255, 255, 0.14);
+    private static final Color TRACK_LIGHT = Color.rgb(27, 34, 51, 0.14);
+    private static final Color TEXT_DARK = Color.web("#9AA4B8");
+    private static final Color TEXT_LIGHT = Color.web("#556075");
+    private static final Color NEEDLE_DARK = Color.web("#F472B6");
+    private static final Color NEEDLE_LIGHT = Color.web("#BE185D");
+    private static final Font DIAL_FONT = Font.font("Inter", 10.5);
+
+    private final Canvas canvas = new Canvas(420, 44);
+    private final AnimationTimer timer;
+
+    private double currentMhz = 94.5;
+    private double targetMhz = 94.5;
+    private boolean buffering = false;
+    private boolean reduceMotion = false;
+    private ThemeMode themeMode = ThemeMode.DARK;
+    private double shimmerPhase = 0.0;
+    private long lastNanos = 0L;
+    private boolean activeVisible = false;
+
+    public TuningDialCanvas() {
+        setMinHeight(44);
+        setPrefHeight(44);
+        setMaxWidth(Double.MAX_VALUE);
+        getChildren().add(canvas);
+        canvas.widthProperty().bind(widthProperty());
+        widthProperty().addListener((o, ov, nv) -> draw());
+
+        timer = new AnimationTimer() {
+            @Override
+            public void handle(long now) {
+                double dt = lastNanos == 0L ? 0.016 : Math.min(0.05, (now - lastNanos) / 1_000_000_000.0);
+                lastNanos = now;
+
+                boolean moving = Math.abs(targetMhz - currentMhz) > 0.02;
+                if (moving) {
+                    currentMhz += (targetMhz - currentMhz) * Math.min(1.0, dt * 10.0);
+                } else {
+                    currentMhz = targetMhz;
+                }
+                if (buffering) {
+                    shimmerPhase = (shimmerPhase + dt * 1.4) % 1.4;
+                }
+                draw();
+                if (!moving && !buffering) {
+                    stop();
+                }
+            }
+        };
+    }
+
+    public void startAnimation() {
+        activeVisible = true;
+        if (!reduceMotion && (Math.abs(targetMhz - currentMhz) > 0.02 || buffering)) {
+            lastNanos = 0L;
+            timer.start();
+        }
+        draw();
+    }
+
+    public void stopAnimation() {
+        activeVisible = false;
+        timer.stop();
+    }
+
+    public void updateState(Station station, PlayerState state, boolean reduceMotion, ThemeMode themeMode) {
+        this.reduceMotion = reduceMotion;
+        this.themeMode = themeMode != null ? themeMode : ThemeMode.DARK;
+        this.targetMhz = station != null ? station.dialFrequencyMhz() : 94.5;
+        this.buffering = state == PlayerState.LOADING || state == PlayerState.BUFFERING;
+
+        if (reduceMotion) {
+            this.currentMhz = this.targetMhz;
+            timer.stop();
+            draw();
+            return;
+        }
+        if (activeVisible && (Math.abs(targetMhz - currentMhz) > 0.02 || buffering)) {
+            lastNanos = 0L;
+            timer.start();
+        }
+        draw();
+    }
+
+    private void draw() {
+        double w = canvas.getWidth();
+        double h = canvas.getHeight();
+        if (w <= 30 || h <= 10) {
+            return;
+        }
+        GraphicsContext gc = canvas.getGraphicsContext2D();
+        gc.clearRect(0, 0, w, h);
+
+        boolean dark = themeMode == ThemeMode.DARK;
+        Color track = dark ? TRACK_DARK : TRACK_LIGHT;
+        Color labelColor = dark ? TEXT_DARK : TEXT_LIGHT;
+        Color needleColor = dark ? NEEDLE_DARK : NEEDLE_LIGHT;
+
+        double padX = 14.0;
+        double usableW = Math.max(40.0, w - padX * 2);
+
+        if (buffering && !reduceMotion) {
+            double pos = shimmerPhase - 0.2;
+            LinearGradient shimmer = new LinearGradient(
+                    Math.max(0.0, pos - 0.18), 0,
+                    Math.min(1.0, pos + 0.18), 0,
+                    true, CycleMethod.NO_CYCLE,
+                    new Stop(0.0, Color.TRANSPARENT),
+                    new Stop(0.5, Color.color(needleColor.getRed(), needleColor.getGreen(), needleColor.getBlue(), 0.20)),
+                    new Stop(1.0, Color.TRANSPARENT));
+            gc.setFill(shimmer);
+            gc.fillRoundRect(0, 2, w, h - 4, 12, 12);
+        }
+
+        gc.setStroke(track);
+        gc.setFill(labelColor);
+        gc.setFont(DIAL_FONT);
+        gc.setTextAlign(TextAlignment.CENTER);
+        gc.setTextBaseline(VPos.TOP);
+
+        for (int mhz = 88; mhz <= 108; mhz += 2) {
+            double x = padX + ((mhz - MIN_MHZ) / (MAX_MHZ - MIN_MHZ)) * usableW;
+            boolean major = (mhz % 4 == 0);
+            gc.setLineWidth(major ? 1.4 : 1.0);
+            gc.strokeLine(x, major ? 6 : 11, x, 20);
+            if (major) {
+                gc.fillText(String.valueOf(mhz), x, 24);
+            }
+        }
+
+        double ratio = Math.max(0.0, Math.min(1.0, (currentMhz - MIN_MHZ) / (MAX_MHZ - MIN_MHZ)));
+        double nx = padX + ratio * usableW;
+        gc.setStroke(needleColor);
+        gc.setLineWidth(2.4);
+        gc.strokeLine(nx, 3, nx, 22);
+
+        gc.setFill(needleColor);
+        gc.fillOval(nx - 3.5, 1.5, 7, 7);
+        gc.fillText(String.format(Locale.ROOT, "%.1f FM", currentMhz), Math.max(36, Math.min(w - 36, nx)), 29);
+    }
+}

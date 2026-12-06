@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -27,21 +28,21 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * {@link MusicSource} backed by the Radio Browser API.
- * Discovers mirrors via {@code all.api.radio-browser.info}, filters to JavaFX-playable codecs,
- * caches search results (15m TTL with stale fallback), and registers station clicks politely.
+ * Live {@link StationSource} backed by the public Radio Browser directory API.
+ * Discovers mirrors via {@code all.api.radio-browser.info}, identifies requests cleanly via
+ * DayPulse's descriptive User-Agent, applies codec/HTTPS/bitrate filters and mirror dedupe,
+ * caches responses for 15 minutes with stale offline fallback, and registers station clicks per API etiquette.
  */
-public class RadioBrowserSource implements MusicSource {
+public class RadioBrowserSource implements StationSource {
 
     private static final Logger LOG = Logger.getLogger(RadioBrowserSource.class.getName());
     private static final List<String> FALLBACK_HOSTS = List.of(
             "https://de1.api.radio-browser.info",
             "https://nl1.api.radio-browser.info",
             "https://fi1.api.radio-browser.info");
-    private static final Set<String> PLAYABLE_CODECS = Set.of("MP3", "AAC", "AAC+", "MP4", "M4A");
     private static final Duration CACHE_TTL = Duration.ofMinutes(15);
 
-    public record StationCachePayload(List<RadioStationTrack> stations) {
+    public record StationCachePayload(List<Station> stations) {
     }
 
     private final HttpGateway http;
@@ -63,29 +64,32 @@ public class RadioBrowserSource implements MusicSource {
     }
 
     @Override
-    public List<Track> browse(String query, String tag, String countryCode)
+    public List<Station> fetchStations(StationQuery query)
             throws NetworkUnavailableException, ParseFailedException {
-        String cacheKey = buildCacheKey(query, tag, countryCode);
-        if (cacheStore != null) {
+        StationQuery q = query != null ? query : StationQuery.all(true);
+        String cacheKey = buildCacheKey(q);
+
+        if (cacheStore != null && !http.isSimulatedOffline()) {
             Optional<CacheEntry<StationCachePayload>> fresh = cacheStore.getIfFresh(cacheKey);
             if (fresh.isPresent()) {
-                return List.copyOf(fresh.get().value().stations());
+                return StationFilter.apply(fresh.get().value().stations(), q);
             }
         }
 
-        String path = buildSearchPath(query, tag, countryCode, 30);
+        String path = buildSearchPath(q);
         try {
             HttpResponseData response = requestAcrossMirrors(path);
-            List<RadioStationTrack> stations = parseStations(response.body());
-            if (cacheStore != null) {
-                saveQuietly(cacheKey, stations);
+            List<Station> raw = parseStations(response.body());
+            List<Station> filtered = StationFilter.apply(raw, q);
+            if (cacheStore != null && !raw.isEmpty()) {
+                saveQuietly(cacheKey, raw);
             }
-            return List.copyOf(stations);
+            return filtered;
         } catch (NetworkUnavailableException | ParseFailedException ex) {
             if (cacheStore != null) {
                 Optional<CacheEntry<StationCachePayload>> stale = cacheStore.getStale(cacheKey);
                 if (stale.isPresent()) {
-                    return List.copyOf(stale.get().value().stations());
+                    return StationFilter.apply(stale.get().value().stations(), q);
                 }
             }
             throw ex;
@@ -93,15 +97,61 @@ public class RadioBrowserSource implements MusicSource {
     }
 
     /**
-     * Sends a click-registration ping to Radio Browser when a station starts playing.
+     * Returns cached station lists when offline so previously browsed results stay accessible.
      */
-    public void registerClickAsync(RadioStationTrack station) {
-        if (station == null || station.getStationUuid().isBlank() || http.isSimulatedOffline()) {
+    public List<Station> loadCachedOnly(StationQuery query) {
+        if (cacheStore == null) {
+            return List.of();
+        }
+        StationQuery q = query != null ? query : StationQuery.all(false);
+        return cacheStore.getStale(buildCacheKey(q))
+                .map(entry -> StationFilter.apply(entry.value().stations(), q))
+                .orElse(List.of());
+    }
+
+    /**
+     * Fetches popular facet names (tags, countries, or languages) for filter dropdowns.
+     */
+    public List<String> fetchTopFacetNames(String endpointPath, int limit, List<String> fallback) {
+        if (http.isSimulatedOffline()) {
+            return fallback;
+        }
+        try {
+            HttpResponseData resp = requestAcrossMirrors(
+                    endpointPath + "?hidebroken=true&order=stationcount&reverse=true&limit=" + limit);
+            JsonElement root = JsonParser.parseString(resp.body());
+            if (!root.isJsonArray()) {
+                return fallback;
+            }
+            Set<String> names = new LinkedHashSet<>();
+            for (JsonElement elem : root.getAsJsonArray()) {
+                if (elem.isJsonObject()) {
+                    String name = optString(elem.getAsJsonObject(), "name", "");
+                    if (!name.isBlank()) {
+                        names.add(name.trim());
+                    }
+                }
+            }
+            return names.isEmpty() ? fallback : List.copyOf(names);
+        } catch (Exception ex) {
+            LOG.log(Level.FINE, "Facet fetch fell back for " + endpointPath + ": " + ex.getMessage());
+            return fallback;
+        }
+    }
+
+    /**
+     * Sends the click-registration request ({@code GET /json/url/{stationuuid}}) per Radio Browser API etiquette.
+     */
+    public void registerClickAsync(Station station) {
+        if (station == null || station.uuid().isBlank() || http.isSimulatedOffline()) {
+            return;
+        }
+        if (station.uuid().startsWith("curated-") || station.uuid().startsWith("fake-")) {
             return;
         }
         Thread t = new Thread(() -> {
             try {
-                requestAcrossMirrors("/json/url/" + encode(station.getStationUuid()));
+                requestAcrossMirrors("/json/url/" + encode(station.uuid()));
             } catch (Exception ex) {
                 LOG.log(Level.FINE, "Radio click registration skipped: " + ex.getMessage());
             }
@@ -111,16 +161,20 @@ public class RadioBrowserSource implements MusicSource {
     }
 
     /**
-     * Parses Radio Browser station JSON and keeps only JavaFX-playable HTTP/HTTPS streams.
+     * Parses Radio Browser station array JSON into immutable {@link Station} records,
+     * tolerating missing, null, or inconsistently typed optional fields cleanly.
      */
-    public static List<RadioStationTrack> parseStations(String json) throws ParseFailedException {
+    public static List<Station> parseStations(String json) throws ParseFailedException {
+        if (json == null || json.isBlank()) {
+            throw new ParseFailedException("Empty Radio Browser response.");
+        }
         try {
             JsonElement root = JsonParser.parseString(json);
             if (!root.isJsonArray()) {
                 throw new ParseFailedException("Unexpected Radio Browser response format.");
             }
             JsonArray arr = root.getAsJsonArray();
-            List<RadioStationTrack> out = new ArrayList<>(arr.size());
+            List<Station> out = new ArrayList<>(arr.size());
             for (JsonElement elem : arr) {
                 if (!elem.isJsonObject()) {
                     continue;
@@ -128,21 +182,46 @@ public class RadioBrowserSource implements MusicSource {
                 JsonObject obj = elem.getAsJsonObject();
                 String uuid = optString(obj, "stationuuid", "");
                 String name = optString(obj, "name", "").trim();
+                String rawUrl = optString(obj, "url", "");
                 String resolvedUrl = optString(obj, "url_resolved", "");
-                if (resolvedUrl.isBlank()) {
-                    resolvedUrl = optString(obj, "url", "");
-                }
-                String codec = optString(obj, "codec", "").toUpperCase(Locale.ROOT);
-                int hls = obj.has("hls") && !obj.get("hls").isJsonNull() ? obj.get("hls").getAsInt() : 0;
+                String streamUrl = !resolvedUrl.isBlank() ? resolvedUrl : rawUrl;
 
-                if (uuid.isBlank() || name.isBlank() || !isHttpUrl(resolvedUrl) || !isPlayableCodec(codec, hls)) {
+                if (name.isBlank() || !StationFilter.isPlayableHttpUrl(streamUrl)) {
                     continue;
                 }
-                String cc = optString(obj, "countrycode", "");
-                int bitrate = obj.has("bitrate") && !obj.get("bitrate").isJsonNull() ? obj.get("bitrate").getAsInt() : 0;
+                int hls = optInt(obj, "hls", 0);
+                String codec = optString(obj, "codec", "").toUpperCase(Locale.ROOT);
+                if (hls == 1 && (codec.isBlank() || "UNKNOWN".equals(codec))) {
+                    codec = "HLS";
+                }
+                if (!StationFilter.isPlayableCodec(codec, hls)) {
+                    continue;
+                }
+
+                String country = optString(obj, "country", "");
+                if (country.isBlank()) {
+                    country = optString(obj, "countrycode", "");
+                }
+                String language = optString(obj, "language", "");
                 String tags = optString(obj, "tags", "");
                 String favicon = optString(obj, "favicon", "");
-                out.add(new RadioStationTrack(uuid, name, cc, codec, bitrate, tags, favicon, resolvedUrl));
+                int bitrate = optInt(obj, "bitrate", 0);
+                int votes = optInt(obj, "votes", 0);
+                boolean https = streamUrl.toLowerCase(Locale.ROOT).startsWith("https://");
+
+                out.add(new Station(
+                        uuid.isBlank() ? "rb-" + Math.abs(streamUrl.hashCode()) : uuid,
+                        name,
+                        rawUrl,
+                        resolvedUrl,
+                        favicon,
+                        country,
+                        language,
+                        tags,
+                        codec,
+                        bitrate,
+                        votes,
+                        https));
             }
             return List.copyOf(out);
         } catch (ParseFailedException ex) {
@@ -150,17 +229,6 @@ public class RadioBrowserSource implements MusicSource {
         } catch (Exception ex) {
             throw new ParseFailedException("Could not parse Radio Browser station list.", ex);
         }
-    }
-
-    public static boolean isPlayableCodec(String codec, int hlsFlag) {
-        if (hlsFlag == 1) {
-            return true;
-        }
-        if (codec == null || codec.isBlank()) {
-            return false;
-        }
-        String norm = codec.trim().toUpperCase(Locale.ROOT);
-        return PLAYABLE_CODECS.contains(norm);
     }
 
     private HttpResponseData requestAcrossMirrors(String path)
@@ -206,28 +274,39 @@ public class RadioBrowserSource implements MusicSource {
         return hosts;
     }
 
-    private static String buildSearchPath(String query, String tag, String countryCode, int limit) {
-        StringBuilder sb = new StringBuilder("/json/stations/search?hidebroken=true&order=clickcount&reverse=true&limit=")
-                .append(limit);
-        if (query != null && !query.isBlank()) {
-            sb.append("&name=").append(encode(query.trim()));
+    static String buildSearchPath(StationQuery q) {
+        String order = q.sort().getRadioBrowserOrder();
+        StringBuilder sb = new StringBuilder("/json/stations/search?hidebroken=true&reverse=true&order=")
+                .append(order)
+                .append("&limit=").append(Math.max(40, q.limit()));
+        if (!q.searchText().isBlank()) {
+            sb.append("&name=").append(encode(q.searchText()));
         }
-        if (tag != null && !tag.isBlank()) {
-            sb.append("&tag=").append(encode(tag.trim().toLowerCase(Locale.ROOT)));
+        if (!q.tag().isBlank()) {
+            sb.append("&tag=").append(encode(q.tag().toLowerCase(Locale.ROOT)));
         }
-        if (countryCode != null && !countryCode.isBlank()) {
-            sb.append("&countrycode=").append(encode(countryCode.trim().toUpperCase(Locale.ROOT)));
+        if (!q.country().isBlank()) {
+            if (q.country().length() == 2) {
+                sb.append("&countrycode=").append(encode(q.country().toUpperCase(Locale.ROOT)));
+            } else {
+                sb.append("&country=").append(encode(q.country()));
+            }
+        }
+        if (!q.language().isBlank()) {
+            sb.append("&language=").append(encode(q.language().toLowerCase(Locale.ROOT)));
         }
         return sb.toString();
     }
 
-    private static String buildCacheKey(String query, String tag, String countryCode) {
-        return (query == null ? "" : query.trim().toLowerCase(Locale.ROOT)) + "|"
-                + (tag == null ? "" : tag.trim().toLowerCase(Locale.ROOT)) + "|"
-                + (countryCode == null ? "" : countryCode.trim().toUpperCase(Locale.ROOT));
+    private static String buildCacheKey(StationQuery q) {
+        return q.searchText().toLowerCase(Locale.ROOT) + "|"
+                + q.tag().toLowerCase(Locale.ROOT) + "|"
+                + q.country().toLowerCase(Locale.ROOT) + "|"
+                + q.language().toLowerCase(Locale.ROOT) + "|"
+                + q.sort().name();
     }
 
-    private void saveQuietly(String key, List<RadioStationTrack> stations) {
+    private void saveQuietly(String key, List<Station> stations) {
         try {
             cacheStore.put(key, new StationCachePayload(stations), CACHE_TTL);
         } catch (VaultException ex) {
@@ -235,16 +314,31 @@ public class RadioBrowserSource implements MusicSource {
         }
     }
 
-    private static boolean isHttpUrl(String url) {
-        String lower = url.toLowerCase(Locale.ROOT);
-        return lower.startsWith("http://") || lower.startsWith("https://");
-    }
-
     private static String optString(JsonObject obj, String key, String fallback) {
         if (!obj.has(key) || obj.get(key).isJsonNull()) {
             return fallback;
         }
-        return obj.get(key).getAsString();
+        try {
+            return obj.get(key).getAsString();
+        } catch (Exception ex) {
+            return fallback;
+        }
+    }
+
+    private static int optInt(JsonObject obj, String key, int fallback) {
+        if (!obj.has(key) || obj.get(key).isJsonNull()) {
+            return fallback;
+        }
+        try {
+            return obj.get(key).getAsInt();
+        } catch (Exception ex) {
+            try {
+                String raw = obj.get(key).getAsString().trim();
+                return raw.isEmpty() ? fallback : Integer.parseInt(raw);
+            } catch (Exception ignored) {
+                return fallback;
+            }
+        }
     }
 
     private static String encode(String s) {

@@ -15,64 +15,65 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /**
- * Central audio playback state machine shared by SoundPulse and the shell mini-player.
- * Coordinates {@link AudioBackend}, {@link PlaybackQueue}, {@link Equalizer}, {@link SleepTimer},
- * volume ducking, auto-skip resilience, and listening-time event logging.
+ * Radio-only audio state machine coordinating {@link AudioBackend}, {@link Equalizer},
+ * {@link SleepTimer}, exponential reconnect backoff ({@code 1, 2, 4, 8 s}, max 5 attempts),
+ * volume ducking / sustained break attenuation, listening time tracking, and state persistence.
  */
 public class PlayerEngine {
 
     public interface Observer {
-        void onStateChanged(PlayerState state, Track currentTrack);
+        default void onStateChanged(PlayerState state, Station currentStation) {}
 
-        void onProgress(long positionMillis, long durationMillis);
+        default void onListeningTick(long sessionListeningSeconds) {}
 
-        void onSpectrum(float[] normalizedBands);
+        default void onSpectrum(float[] normalizedBands) {}
 
-        void onStatusMessage(String message);
+        default void onStatusMessage(String message) {}
 
-        default void onArtworkChanged(Track track, Object embeddedImage) {
-        }
+        default void onStreamMetadataChanged(String nowPlayingText) {}
+
+        default void onReconnectExhausted(Station failedStation, String reason) {}
     }
 
-    private static final long RESTART_THRESHOLD_MS = 3000L;
-    private static final int MAX_CONSECUTIVE_ERRORS = 3;
-    private static final long ERROR_SKIP_DELAY_MS = 5000L;
+    public static final long[] RECONNECT_BACKOFF_MILLIS = { 1000L, 2000L, 4000L, 8000L, 8000L };
+    public static final int MAX_RECONNECT_ATTEMPTS = RECONNECT_BACKOFF_MILLIS.length;
 
     private final AudioBackend backend;
     private final AppEventBus eventBus;
     private final Clock clock;
     private final PlayerStateStore stateStore;
     private final Consumer<Runnable> uiDispatcher;
-    private final PlaybackQueue queue = new PlaybackQueue();
+
     private final Equalizer equalizer = new Equalizer();
     private final SleepTimer sleepTimer;
     private final List<Observer> observers = new CopyOnWriteArrayList<>();
-
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
-        Thread t = new Thread(r, "daypulse-player-scheduler");
+        Thread t = new Thread(r, "daypulse-radio-engine");
         t.setDaemon(true);
         return t;
     });
 
+    private Station currentStation;
     private PlayerState state = PlayerState.IDLE;
     private double volume = 0.75;
     private boolean muted = false;
     private double duckFactor = 1.0;
     private double sustainFactor = 1.0;
-    private long positionMillis = 0L;
-    private long durationMillis = -1L;
-    private long pendingResumePositionMillis = 0L;
-    private int consecutiveFailures = 0;
-    private boolean radioRetryAttempted = false;
-    private double[] latestSpectrum = new double[SpectrumNormalizer.DEFAULT_BANDS];
+    private int reconnectAttempts = 0;
+    private String streamTitle = "";
+    private float[] latestSpectrum = new float[SpectrumNormalizer.DEFAULT_BANDS];
+    private long sessionListeningSeconds = 0L;
     private long accumulatedListeningSeconds = 0L;
     private long lastTickSecondsMark = -1L;
-    private volatile Object embeddedArtwork;
+    private boolean intentionallyPaused = false;
 
-    private ScheduledFuture<?> pendingErrorSkip;
+    private long[] reconnectBackoffMillis = RECONNECT_BACKOFF_MILLIS;
+
+    private ScheduledFuture<?> pendingReconnect;
     private ScheduledFuture<?> pendingDuckRestore;
     private ScheduledFuture<?> heartbeatTask;
     private RadioBrowserSource radioClickNotifier;
+    private StationVaultStore stationVaultStore;
 
     public PlayerEngine(
             AudioBackend backend,
@@ -107,16 +108,16 @@ public class PlayerEngine {
         this.radioClickNotifier = radioSource;
     }
 
+    public void setStationVaultStore(StationVaultStore store) {
+        this.stationVaultStore = store;
+    }
+
     public void addObserver(Observer observer) {
         observers.add(observer);
     }
 
     public void removeObserver(Observer observer) {
         observers.remove(observer);
-    }
-
-    public PlaybackQueue getQueue() {
-        return queue;
     }
 
     public Equalizer getEqualizer() {
@@ -131,8 +132,8 @@ public class PlayerEngine {
         return state;
     }
 
-    public Optional<Track> getCurrentTrack() {
-        return queue.getCurrentTrack();
+    public Optional<Station> getCurrentStation() {
+        return Optional.ofNullable(currentStation);
     }
 
     public double getVolume() {
@@ -143,51 +144,51 @@ public class PlayerEngine {
         return muted;
     }
 
-    public long getPositionMillis() {
-        return positionMillis;
+    public String getStreamTitle() {
+        return streamTitle;
     }
 
-    public long getDurationMillis() {
-        return durationMillis;
+    public long getSessionListeningSeconds() {
+        return sessionListeningSeconds;
     }
 
-    public double[] getLatestSpectrumCopy() {
-        return latestSpectrum.clone();
+    public int getReconnectAttempts() {
+        return reconnectAttempts;
     }
 
-    public Object getEmbeddedArtwork() {
-        return embeddedArtwork;
-    }
-
-    public void playTracks(List<Track> tracks, int startIndex) {
-        queue.replaceAll(tracks, startIndex);
-        consecutiveFailures = 0;
-        openCurrentAndPlay(0L);
-    }
-
-    public void playTrackFromQueue(int index) {
-        if (queue.selectIndex(index).isPresent()) {
-            consecutiveFailures = 0;
-            openCurrentAndPlay(0L);
+    /**
+     * Tunes immediately into a live radio {@link Station}.
+     */
+    public void tune(Station station) {
+        if (station == null || station.effectiveStreamUrl().isBlank()) {
+            return;
         }
+        cancelReconnect();
+        boolean stationChanged = currentStation == null || !currentStation.canonicalStreamKey().equals(station.canonicalStreamKey());
+        this.currentStation = station;
+        this.reconnectAttempts = 0;
+        this.streamTitle = "";
+        this.intentionallyPaused = false;
+        if (stationChanged) {
+            this.sessionListeningSeconds = 0L;
+        }
+        if (stationVaultStore != null) {
+            stationVaultStore.recordHistory(station);
+        }
+        openCurrentAndPlay(true);
     }
 
     public void togglePlayPause() {
         if (state == PlayerState.PLAYING || state == PlayerState.BUFFERING || state == PlayerState.LOADING) {
             pause();
-            return;
-        }
-        if (state == PlayerState.PAUSED && queue.getCurrentTrack().isPresent()) {
+        } else if (currentStation != null) {
             resume();
-            return;
-        }
-        if (queue.getCurrentTrack().isPresent()) {
-            openCurrentAndPlay(pendingResumePositionMillis);
         }
     }
 
     public void pause() {
-        cancelErrorSkip();
+        cancelReconnect();
+        this.intentionallyPaused = true;
         if (state == PlayerState.PLAYING || state == PlayerState.BUFFERING || state == PlayerState.LOADING) {
             backend.pause();
             setState(PlayerState.PAUSED);
@@ -196,54 +197,39 @@ public class PlayerEngine {
     }
 
     public void resume() {
-        if (queue.getCurrentTrack().isEmpty()) {
+        if (currentStation == null) {
             return;
         }
+        this.intentionallyPaused = false;
         if (state == PlayerState.PAUSED) {
             backend.play();
             setState(PlayerState.PLAYING);
             persistState();
         } else {
-            openCurrentAndPlay(pendingResumePositionMillis);
+            reconnectAttempts = 0;
+            openCurrentAndPlay(true);
         }
     }
 
-    public void next() {
-        cancelErrorSkip();
-        consecutiveFailures = 0;
-        if (queue.advanceNext(true).isPresent()) {
-            openCurrentAndPlay(0L);
-        } else {
-            stopPlayback();
-        }
-    }
-
-    public void previous() {
-        cancelErrorSkip();
-        Optional<Track> current = queue.getCurrentTrack();
-        if (current.isPresent() && current.get().isSeekable() && positionMillis > RESTART_THRESHOLD_MS) {
-            seekMillis(0L);
+    public void retryCurrent() {
+        if (currentStation == null) {
             return;
         }
-        consecutiveFailures = 0;
-        if (queue.stepPrevious().isPresent()) {
-            openCurrentAndPlay(0L);
-        }
+        cancelReconnect();
+        reconnectAttempts = 0;
+        intentionallyPaused = false;
+        openCurrentAndPlay(true);
     }
 
-    public void seekMillis(long targetMs) {
-        Optional<Track> current = queue.getCurrentTrack();
-        if (current.isEmpty() || !current.get().isSeekable()) {
-            return;
-        }
-        long clamped = Math.max(0L, targetMs);
-        this.positionMillis = clamped;
-        backend.seekMillis(clamped);
-        notifyProgress();
-    }
-
-    public void seekRelativeMillis(long deltaMs) {
-        seekMillis(positionMillis + deltaMs);
+    public void stop() {
+        cancelReconnect();
+        intentionallyPaused = true;
+        backend.dispose();
+        streamTitle = "";
+        sessionListeningSeconds = 0L;
+        setState(currentStation == null ? PlayerState.IDLE : PlayerState.PAUSED);
+        notifyMetadata("");
+        persistState();
     }
 
     public void setVolume(double volume) {
@@ -260,16 +246,6 @@ public class PlayerEngine {
 
     public void toggleMute() {
         setMuted(!muted);
-    }
-
-    public void setShuffle(boolean shuffle) {
-        queue.setShuffle(shuffle);
-        persistState();
-    }
-
-    public void cycleRepeatMode() {
-        queue.setRepeatMode(queue.getRepeatMode().next());
-        persistState();
     }
 
     public void applyEqualizerPreset(EqPreset preset) {
@@ -297,8 +273,7 @@ public class PlayerEngine {
     }
 
     /**
-     * Temporarily lowers audio volume by {@code factor} (e.g. 0.35) for {@code millis}
-     * during kitchen or focus alerts, then smoothly restores it.
+     * Temporarily lowers live audio volume by {@code factor} for {@code millis} during alerts.
      */
     public void duck(double factor, long millis) {
         cancelDuckRestore();
@@ -311,8 +286,7 @@ public class PlayerEngine {
     }
 
     /**
-     * Applies sustained volume attenuation (e.g., 0.45 during Vitality breaks) without
-     * disturbing transient chime {@link #duck(double, long)} restores.
+     * Applies sustained volume attenuation (e.g., during focus breaks).
      */
     public void setSustainedAttenuation(double factor) {
         this.sustainFactor = Math.max(0.1, Math.min(1.0, factor));
@@ -323,48 +297,9 @@ public class PlayerEngine {
         return computeEffectiveVolume();
     }
 
-    public void retryCurrent() {
-        consecutiveFailures = 0;
-        radioRetryAttempted = false;
-        openCurrentAndPlay(0L);
-    }
-
-    public void addToQueue(Track track) {
-        queue.addToQueue(track);
-        persistState();
-    }
-
-    public void playNextInQueue(Track track) {
-        queue.playNext(track);
-        persistState();
-    }
-
-    public void moveQueueItem(int from, int to) {
-        queue.move(from, to);
-        persistState();
-    }
-
-    public void removeQueueItem(int index) {
-        boolean removedCurrent = queue.removeAt(index);
-        if (removedCurrent) {
-            if (queue.getCurrentTrack().isPresent()) {
-                openCurrentAndPlay(0L);
-            } else {
-                stopPlayback();
-            }
-        } else {
-            persistState();
-        }
-    }
-
-    public void clearQueue() {
-        queue.clear();
-        stopPlayback();
-    }
-
     public void shutdown() {
         persistState();
-        cancelErrorSkip();
+        cancelReconnect();
         cancelDuckRestore();
         if (heartbeatTask != null) {
             heartbeatTask.cancel(true);
@@ -373,43 +308,57 @@ public class PlayerEngine {
         backend.dispose();
     }
 
-    private void openCurrentAndPlay(long startPosMs) {
-        cancelErrorSkip();
-        Optional<Track> maybeTrack = queue.getCurrentTrack();
-        if (maybeTrack.isEmpty()) {
-            stopPlayback();
-            return;
+    public void onHeartbeatTick() {
+        if (sleepTimer.isActive()) {
+            applyEffectiveVolume();
+            if (sleepTimer.isExpired()) {
+                sleepTimer.cancel();
+                pause();
+                applyEffectiveVolume();
+                notifyMessage("Sleep timer faded out and paused radio");
+            }
         }
-        Track track = maybeTrack.get();
-        this.pendingResumePositionMillis = 0L;
-        this.positionMillis = Math.max(0L, startPosMs);
-        this.durationMillis = track.getDurationMillis();
-        this.radioRetryAttempted = false;
-        this.embeddedArtwork = null;
-        setState(PlayerState.LOADING);
-        notifyProgress();
-
-        backend.open(track, new BackendCallbacks(track), computeEffectiveVolume(), muted, equalizer, startPosMs);
-        backend.play();
-        setState(PlayerState.PLAYING);
-
-        if (track instanceof RadioStationTrack radio && radioClickNotifier != null) {
-            radioClickNotifier.registerClickAsync(radio);
+        if (state == PlayerState.PLAYING && currentStation != null) {
+            long nowSec = clock.instant().getEpochSecond();
+            if (lastTickSecondsMark >= 0 && nowSec > lastTickSecondsMark) {
+                long deltaSec = nowSec - lastTickSecondsMark;
+                sessionListeningSeconds += deltaSec;
+                accumulatedListeningSeconds += deltaSec;
+                for (Observer o : observers) {
+                    o.onListeningTick(sessionListeningSeconds);
+                }
+                if (accumulatedListeningSeconds >= 30) {
+                    long reportSec = accumulatedListeningSeconds;
+                    accumulatedListeningSeconds = 0L;
+                    eventBus.publish(new DayPulseEvent.ListeningLogged(
+                            clock.instant(), reportSec, currentStation.name()));
+                }
+            }
+            lastTickSecondsMark = nowSec;
+        } else {
+            lastTickSecondsMark = -1L;
         }
-        eventBus.publish(new DayPulseEvent.TrackStarted(
-                clock.instant(), track.getTitle(), track.getArtist(), track.getSourceLabel()));
-        persistState();
     }
 
-    private void stopPlayback() {
-        cancelErrorSkip();
-        backend.dispose();
-        positionMillis = 0L;
-        durationMillis = -1L;
-        embeddedArtwork = null;
-        setState(PlayerState.IDLE);
-        notifyProgress();
-        persistState();
+    private void openCurrentAndPlay(boolean notifyClickAndEvent) {
+        if (currentStation == null) {
+            return;
+        }
+        setState(PlayerState.LOADING);
+        notifyMetadata("");
+
+        backend.open(currentStation, new BackendCallbacks(currentStation),
+                computeEffectiveVolume(), muted, equalizer);
+        backend.play();
+        setState(PlayerState.BUFFERING);
+
+        if (notifyClickAndEvent) {
+            if (radioClickNotifier != null) {
+                radioClickNotifier.registerClickAsync(currentStation);
+            }
+            eventBus.publish(new DayPulseEvent.StationTuned(clock.instant(), currentStation));
+            persistState();
+        }
     }
 
     private double computeEffectiveVolume() {
@@ -422,16 +371,9 @@ public class PlayerEngine {
 
     private void setState(PlayerState nextState) {
         this.state = nextState;
-        Track current = queue.getCurrentTrack().orElse(null);
         eventBus.publish(new DayPulseEvent.PlaybackStateChanged(clock.instant(), nextState.name()));
         for (Observer o : observers) {
-            o.onStateChanged(nextState, current);
-        }
-    }
-
-    private void notifyProgress() {
-        for (Observer o : observers) {
-            o.onProgress(positionMillis, durationMillis);
+            o.onStateChanged(nextState, currentStation);
         }
     }
 
@@ -441,36 +383,16 @@ public class PlayerEngine {
         }
     }
 
+    private void notifyMetadata(String title) {
+        this.streamTitle = title == null ? "" : title.trim();
+        for (Observer o : observers) {
+            o.onStreamMetadataChanged(this.streamTitle);
+        }
+    }
+
     private void startHeartbeat() {
         heartbeatTask = scheduler.scheduleAtFixedRate(() -> uiDispatcher.accept(this::onHeartbeatTick),
                 1, 1, TimeUnit.SECONDS);
-    }
-
-    public void onHeartbeatTick() {
-        if (sleepTimer.isActive()) {
-            applyEffectiveVolume();
-            if (sleepTimer.isExpired()) {
-                sleepTimer.cancel();
-                pause();
-                applyEffectiveVolume();
-                notifyMessage("Sleep timer faded out and paused playback");
-            }
-        }
-        if (state == PlayerState.PLAYING) {
-            long nowSec = clock.instant().getEpochSecond();
-            if (lastTickSecondsMark >= 0 && nowSec > lastTickSecondsMark) {
-                accumulatedListeningSeconds += (nowSec - lastTickSecondsMark);
-                if (accumulatedListeningSeconds >= 30) {
-                    long delta = accumulatedListeningSeconds;
-                    accumulatedListeningSeconds = 0L;
-                    String src = queue.getCurrentTrack().map(Track::getSourceLabel).orElse("SoundPulse");
-                    eventBus.publish(new DayPulseEvent.ListeningLogged(clock.instant(), delta, src));
-                }
-            }
-            lastTickSecondsMark = nowSec;
-        } else {
-            lastTickSecondsMark = -1L;
-        }
     }
 
     private void restorePersistedState() {
@@ -478,20 +400,12 @@ public class PlayerEngine {
             return;
         }
         PlayerStateStore.PersistedPlayerState saved = stateStore.load();
-        List<Track> tracks = PlayerStateStore.restoreTracks(saved.queue());
-        if (!tracks.isEmpty()) {
-            queue.replaceAll(tracks, saved.currentIndex());
-        }
-        queue.setShuffle(saved.shuffle());
-        queue.setRepeatMode(saved.repeatMode());
         this.volume = Math.max(0.0, Math.min(1.0, saved.volume()));
         this.muted = saved.muted();
-        this.pendingResumePositionMillis = Math.max(0L, saved.positionMillis());
-        this.positionMillis = this.pendingResumePositionMillis;
         equalizer.setEnabled(saved.eqEnabled());
         equalizer.setAllGains(saved.eqBands(), saved.eqPreset());
-        if (queue.getCurrentTrack().isPresent()) {
-            this.durationMillis = queue.getCurrentTrack().get().getDurationMillis();
+        if (saved.lastStation() != null && !saved.lastStation().effectiveStreamUrl().isBlank()) {
+            this.currentStation = saved.lastStation();
             this.state = PlayerState.PAUSED;
         }
     }
@@ -500,27 +414,19 @@ public class PlayerEngine {
         if (stateStore == null) {
             return;
         }
-        List<PlayerStateStore.TrackEntry> entries = queue.getItems().stream()
-                .map(PlayerStateStore.TrackEntry::fromTrack)
-                .toList();
-        long posToSave = queue.getCurrentTrack().map(t -> t.isSeekable() ? positionMillis : 0L).orElse(0L);
         stateStore.save(new PlayerStateStore.PersistedPlayerState(
-                entries,
-                queue.getCurrentIndex(),
-                posToSave,
+                currentStation,
                 volume,
                 muted,
-                queue.isShuffle(),
-                queue.getRepeatMode(),
                 equalizer.isEnabled(),
                 equalizer.getPreset(),
                 equalizer.getBandGains()));
     }
 
-    private void cancelErrorSkip() {
-        if (pendingErrorSkip != null) {
-            pendingErrorSkip.cancel(false);
-            pendingErrorSkip = null;
+    private void cancelReconnect() {
+        if (pendingReconnect != null) {
+            pendingReconnect.cancel(false);
+            pendingReconnect = null;
         }
     }
 
@@ -533,57 +439,39 @@ public class PlayerEngine {
 
     private final class BackendCallbacks implements AudioBackend.Listener {
 
-        private final Track openedTrack;
+        private final Station boundStation;
 
-        BackendCallbacks(Track openedTrack) {
-            this.openedTrack = openedTrack;
+        BackendCallbacks(Station boundStation) {
+            this.boundStation = boundStation;
         }
 
         @Override
-        public void onReady(long durMs, Map<String, Object> metadata) {
-            if (durMs > 0) {
-                durationMillis = durMs;
+        public void onReady(Map<String, Object> metadata) {
+            if (currentStation == null || boundStation != currentStation || intentionallyPaused) {
+                return;
             }
-            if (openedTrack instanceof LocalTrack lt && metadata != null && !metadata.isEmpty()) {
-                String metaTitle = asString(metadata.get("title"));
-                String metaArtist = asString(metadata.get("artist"));
-                String metaAlbum = asString(metadata.get("album"));
-                Object imageObj = metadata.get("image");
-                PlayerEngine.this.embeddedArtwork = imageObj;
-                LocalTrack updated = lt.withMetadata(metaTitle, metaArtist, metaAlbum, durMs);
-                queue.updateTrackAt(queue.getCurrentIndex(), updated);
-                for (Observer o : observers) {
-                    o.onStateChanged(state, updated);
-                    if (imageObj != null) {
-                        o.onArtworkChanged(updated, imageObj);
-                    }
-                }
-            }
-            consecutiveFailures = 0;
-            notifyProgress();
+            reconnectAttempts = 0;
+            setState(PlayerState.PLAYING);
+            extractTitle(metadata);
         }
 
         @Override
-        public void onPosition(long posMs) {
-            positionMillis = posMs;
-            notifyProgress();
+        public void onStreamMetadata(Map<String, Object> metadata) {
+            if (currentStation != null && boundStation == currentStation) {
+                extractTitle(metadata);
+            }
         }
 
         @Override
         public void onBuffering(boolean buffering) {
-            if (buffering && state == PlayerState.PLAYING) {
-                setState(PlayerState.BUFFERING);
-            } else if (!buffering && state == PlayerState.BUFFERING) {
-                setState(PlayerState.PLAYING);
+            if (currentStation == null || boundStation != currentStation || intentionallyPaused) {
+                return;
             }
-        }
-
-        @Override
-        public void onEndOfMedia() {
-            if (queue.advanceNext(false).isPresent()) {
-                openCurrentAndPlay(0L);
-            } else {
-                stopPlayback();
+            if (buffering && (state == PlayerState.PLAYING || state == PlayerState.LOADING)) {
+                setState(PlayerState.BUFFERING);
+            } else if (!buffering && (state == PlayerState.BUFFERING || state == PlayerState.LOADING)) {
+                reconnectAttempts = 0;
+                setState(PlayerState.PLAYING);
             }
         }
 
@@ -599,35 +487,65 @@ public class PlayerEngine {
 
         @Override
         public void onError(String message) {
-            if (openedTrack instanceof RadioStationTrack && !radioRetryAttempted) {
-                radioRetryAttempted = true;
-                notifyMessage("Stream dropped — reconnecting...");
-                backend.open(openedTrack, this, computeEffectiveVolume(), muted, equalizer, 0L);
-                backend.play();
+            if (currentStation == null || boundStation != currentStation || intentionallyPaused) {
                 return;
             }
+            handleReconnectFailure(boundStation, message);
+        }
 
-            consecutiveFailures++;
+        private void extractTitle(Map<String, Object> metadata) {
+            if (metadata == null || metadata.isEmpty()) {
+                return;
+            }
+            String title = asString(metadata.get("title"));
+            String artist = asString(metadata.get("artist"));
+            String combined = "";
+            if (!artist.isBlank() && !title.isBlank()) {
+                combined = artist + " — " + title;
+            } else if (!title.isBlank()) {
+                combined = title;
+            }
+            if (!combined.isBlank() && !combined.equals(streamTitle)) {
+                notifyMetadata(combined);
+            }
+        }
+
+        private String asString(Object v) {
+            return v == null ? "" : v.toString().trim();
+        }
+    }
+
+    void setReconnectBackoffMillisForTest(long[] backoffMillis) {
+        this.reconnectBackoffMillis = backoffMillis != null && backoffMillis.length > 0
+                ? backoffMillis
+                : RECONNECT_BACKOFF_MILLIS;
+    }
+
+    /**
+     * Exposed package-internally/test-driven helper scheduling exponential reconnect attempts
+     * ({@code 1s, 2s, 4s, 8s}, capped at 5 attempts).
+     */
+    void handleReconnectFailure(Station failedStation, String message) {
+        if (reconnectAttempts >= reconnectBackoffMillis.length) {
             setState(PlayerState.ERROR);
-            if (consecutiveFailures >= MAX_CONSECUTIVE_ERRORS) {
-                notifyMessage("Paused after 3 stream errors: " + message);
-                return;
+            String reason = "Could not reconnect after " + reconnectBackoffMillis.length + " attempts (" + message + ")";
+            notifyMessage(reason);
+            for (Observer o : observers) {
+                o.onReconnectExhausted(failedStation, reason);
             }
-            notifyMessage("Track error (" + message + ") — skipping in 5s");
-            cancelErrorSkip();
-            pendingErrorSkip = scheduler.schedule(() -> uiDispatcher.accept(() -> {
-                if (state == PlayerState.ERROR) {
-                    if (queue.advanceNext(false).isPresent()) {
-                        openCurrentAndPlay(0L);
-                    } else {
-                        stopPlayback();
-                    }
-                }
-            }), ERROR_SKIP_DELAY_MS, TimeUnit.MILLISECONDS);
+            return;
         }
-
-        private static String asString(Object obj) {
-            return obj == null ? null : obj.toString().trim();
-        }
+        long delayMs = reconnectBackoffMillis[reconnectAttempts];
+        reconnectAttempts++;
+        int attemptNum = reconnectAttempts;
+        setState(PlayerState.BUFFERING);
+        notifyMessage("Stream interrupted — reconnecting in " + Math.max(1L, delayMs / 1000L) + "s (attempt "
+                + attemptNum + "/" + reconnectBackoffMillis.length + ")...");
+        cancelReconnect();
+        pendingReconnect = scheduler.schedule(() -> uiDispatcher.accept(() -> {
+            if (currentStation != null && !intentionallyPaused && state != PlayerState.IDLE) {
+                openCurrentAndPlay(false);
+            }
+        }), delayMs, TimeUnit.MILLISECONDS);
     }
 }

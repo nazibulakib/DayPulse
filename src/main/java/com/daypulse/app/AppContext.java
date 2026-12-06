@@ -14,7 +14,6 @@ import com.daypulse.core.Settings;
 import com.daypulse.core.StreakTracker;
 import com.daypulse.core.ThemeMode;
 import com.daypulse.data.JsonStore;
-import com.daypulse.data.SecretsStore;
 import com.daypulse.data.Vault;
 import com.daypulse.net.HttpGateway;
 import com.daypulse.net.JdkHttpGateway;
@@ -24,17 +23,15 @@ import com.daypulse.read.LanguageAnalyzer;
 import com.daypulse.read.WikipediaService;
 import com.daypulse.sound.ArtworkCache;
 import com.daypulse.sound.AudioBackend;
+import com.daypulse.sound.CuratedStationSource;
 import com.daypulse.sound.FakeAudioBackend;
-import com.daypulse.sound.JamendoSource;
 import com.daypulse.sound.JavaFxAudioBackend;
-import com.daypulse.sound.LocalLibrarySource;
 import com.daypulse.sound.MoodMapper;
 import com.daypulse.sound.PlayerEngine;
 import com.daypulse.sound.PlayerStateStore;
-import com.daypulse.sound.PlaylistStore;
 import com.daypulse.sound.RadioBrowserSource;
+import com.daypulse.sound.StationVaultStore;
 import com.daypulse.sound.WeatherMoodMapper;
-import javafx.application.Platform;
 import com.daypulse.util.AppLogging;
 import com.daypulse.util.TimeUtil;
 import com.daypulse.util.VaultException;
@@ -46,6 +43,7 @@ import com.daypulse.weather.GeocodingService;
 import com.daypulse.weather.OpenMeteoWeatherProvider;
 import com.daypulse.weather.WeatherProvider;
 import com.daypulse.weather.WeatherSnapshot;
+import javafx.application.Platform;
 
 import java.nio.file.Path;
 import java.time.Clock;
@@ -56,7 +54,7 @@ import java.util.logging.Logger;
 
 /**
  * Dependency-injection composition root for DayPulse services and shared state.
- * Holds no static mutable state; every service receives its collaborators via constructor.
+ * Holds no static mutable state and requires zero external API keys.
  */
 public final class AppContext {
 
@@ -65,7 +63,6 @@ public final class AppContext {
     private final Clock clock;
     private final JsonStore jsonStore;
     private final Vault vault;
-    private final SecretsStore secretsStore;
     private final AppEventBus eventBus;
     private final HttpGateway httpGateway;
     private final MotionSettings motionSettings;
@@ -76,10 +73,9 @@ public final class AppContext {
     private final MoodMapper moodMapper;
     private final CaffeineModel caffeineModel;
     private final BeverageCatalog beverageCatalog;
-    private final LocalLibrarySource localLibrarySource;
     private final RadioBrowserSource radioBrowserSource;
-    private final JamendoSource jamendoSource;
-    private final PlaylistStore playlistStore;
+    private final CuratedStationSource curatedStationSource;
+    private final StationVaultStore stationVaultStore;
     private final ArtworkCache artworkCache;
     private final PlayerEngine playerEngine;
     private final TheMealDbRecipeSource mealDbRecipeSource;
@@ -102,13 +98,11 @@ public final class AppContext {
             Clock clock,
             Vault vault,
             JsonStore jsonStore,
-            SecretsStore secretsStore,
             AppEventBus eventBus,
             HttpGateway httpGateway) {
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
         this.vault = Objects.requireNonNull(vault, "vault must not be null");
         this.jsonStore = Objects.requireNonNull(jsonStore, "jsonStore must not be null");
-        this.secretsStore = Objects.requireNonNull(secretsStore, "secretsStore must not be null");
         this.eventBus = Objects.requireNonNull(eventBus, "eventBus must not be null");
         this.httpGateway = Objects.requireNonNull(httpGateway, "httpGateway must not be null");
 
@@ -131,10 +125,9 @@ public final class AppContext {
         this.moodMapper = new WeatherMoodMapper();
         this.caffeineModel = new CaffeineModel();
         this.beverageCatalog = new BeverageCatalog(vault.getRoot());
-        this.localLibrarySource = new LocalLibrarySource(() -> getSettings().musicFolders());
         this.radioBrowserSource = new RadioBrowserSource(httpGateway, vault);
-        this.jamendoSource = new JamendoSource(httpGateway, secretsStore, vault);
-        this.playlistStore = new PlaylistStore(vault);
+        this.curatedStationSource = new CuratedStationSource();
+        this.stationVaultStore = new StationVaultStore(vault);
         this.artworkCache = new ArtworkCache(httpGateway, vault);
         this.mealDbRecipeSource = new TheMealDbRecipeSource(httpGateway, vault);
         this.recipeScraper = new RecipeScraper(httpGateway);
@@ -145,6 +138,7 @@ public final class AppContext {
         this.articleExtractor = new ArticleExtractor(httpGateway, vault);
         this.languageAnalyzer = new LanguageAnalyzer();
         this.wikipediaService = new WikipediaService(httpGateway, vault);
+
         AudioBackend audioBackend = createAudioBackend();
         this.playerEngine = new PlayerEngine(
                 audioBackend,
@@ -153,6 +147,7 @@ public final class AppContext {
                 new PlayerStateStore(vault, jsonStore),
                 Platform::runLater);
         this.playerEngine.setRadioClickNotifier(this.radioBrowserSource);
+        this.playerEngine.setStationVaultStore(this.stationVaultStore);
 
         this.eventBus.subscribe(DayPulseEvent.WeatherUpdated.class, event -> {
             this.latestSunrise = event.sunrise();
@@ -169,10 +164,9 @@ public final class AppContext {
         AppLogging.configure(root.resolve("logs"));
         JsonStore jsonStore = new JsonStore();
         Vault vault = new Vault(root, jsonStore, clock);
-        SecretsStore secrets = new SecretsStore(root, jsonStore, clock);
         AppEventBus bus = new AppEventBus();
         HttpGateway gateway = new JdkHttpGateway();
-        return new AppContext(clock, vault, jsonStore, secrets, bus, gateway);
+        return new AppContext(clock, vault, jsonStore, bus, gateway);
     }
 
     public Clock getClock() {
@@ -185,10 +179,6 @@ public final class AppContext {
 
     public JsonStore getJsonStore() {
         return jsonStore;
-    }
-
-    public SecretsStore getSecretsStore() {
-        return secretsStore;
     }
 
     public AppEventBus getEventBus() {
@@ -231,20 +221,16 @@ public final class AppContext {
         return beverageCatalog;
     }
 
-    public LocalLibrarySource getLocalLibrarySource() {
-        return localLibrarySource;
-    }
-
     public RadioBrowserSource getRadioBrowserSource() {
         return radioBrowserSource;
     }
 
-    public JamendoSource getJamendoSource() {
-        return jamendoSource;
+    public CuratedStationSource getCuratedStationSource() {
+        return curatedStationSource;
     }
 
-    public PlaylistStore getPlaylistStore() {
-        return playlistStore;
+    public StationVaultStore getStationVaultStore() {
+        return stationVaultStore;
     }
 
     public ArtworkCache getArtworkCache() {

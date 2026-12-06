@@ -15,21 +15,16 @@ All network providers used by DayPulse are accessed purely for non-commercial un
 - **Attribution Required:** Credit Open-Meteo (`Weather data by Open-Meteo.com (CC BY 4.0)`) in Settings > About and the Daily Digest footer.
 - **Rate Limits (Free Public API):** 600 calls/minute, 5,000 calls/hour, 10,000 calls/day per IP; DayPulse caches weather for 15 minutes and air quality for 30 minutes to minimize requests.
 
-## Internet Radio — Radio Browser API
+## Internet Radio — Radio Browser API & Bundled Curated Catalog
 - **Checked:** 2026-12-05
 - **Discovery & Endpoints:**
-  - Server mirror discovery via DNS lookup on `all.api.radio-browser.info` (fallback `https://de1.api.radio-browser.info`)
-  - Search: `/json/stations/search` (`tag`, `countrycode`, `language`, `name`, `hidebroken=true`, `order=clickcount`, `reverse=true`, `limit`)
-  - Click counter etiquette: `GET /json/url/{stationuuid}` when a user starts listening to a station
-- **Terms & License:** Community-curated radio directory and API distributed under open-source terms (AGPL-3.0 / public community directory); individual radio streams remain subject to each broadcaster's stream terms.
-- **Requirements:** Always identify requests with a descriptive `User-Agent` (`DayPulse/1.0 (university project)`); filter streams to JavaFX-playable codecs (`MP3`, `AAC`, `MP4`, `HLS`); stream directly without recording or saving audio to disk.
-
-## Creative Commons Music — Jamendo API v3.0
-- **Checked:** 2026-12-05
-- **Endpoint:** `https://api.jamendo.com/v3.0/tracks/`
-  (`client_id`, `format=json`, `audioformat=mp32`, `include=licenses`, `fuzzytags`, `search`, `order`, `limit`)
-- **Terms & License:** Non-commercial / student Read-Only tier allows up to 35,000 API calls/month (`https://devportal.jamendo.com/`). Every track carries a Creative Commons license (`license_ccurl`) and must display artist/title/license attribution without claiming ownership or downloading/ripping streams.
-- **Credentials:** Requires a user-supplied free `client_id` stored locally in `~/.daypulse/secrets.json` (configured in Settings or the SoundPulse setup card) or `DAYPULSE_JAMENDO_CLIENT_ID`. DayPulse operates fully without it.
+  - Server mirror discovery via DNS lookup on `all.api.radio-browser.info` (fallback `https://de1.api.radio-browser.info`, `nl1`, `fi1`)
+  - Search: `/json/stations/search` (`name`, `tag`, `countrycode` / `country`, `language`, `hidebroken=true`, `order=votes|clickcount|bitrate`, `reverse=true`, `limit`)
+  - Facets: `/json/countries`, `/json/tags`, `/json/languages` (`hidebroken=true&order=stationcount&reverse=true`)
+  - Click counter etiquette: `GET /json/url/{stationuuid}` sent politely once per tuned station session
+- **Bundled Fallback (`src/main/resources/data/curated-stations.json`):** 20 live radio stations (including Bangladesh broadcasters and ambient/lofi/focus/chill/acoustic streams) checked against live `audio/*` stream headers on `2026-12-05`.
+- **Terms & License:** Community-curated radio directory distributed under open-source terms (AGPL-3.0 / public community directory); individual radio streams remain subject to each broadcaster's stream terms.
+- **Requirements:** Always identify requests with a descriptive `User-Agent` (`DayPulse/1.0 (university project)`); filter streams to JavaFX-playable codecs (`MP3`, `AAC`, `AAC+`, `MP4`, `M4A`, `WAV`, `HLS`); stream live audio directly without downloading or recording streams to disk; zero API keys required.
 
 ## Recipes — TheMealDB & schema.org Recipe Pages
 - **Checked:** 2026-12-05

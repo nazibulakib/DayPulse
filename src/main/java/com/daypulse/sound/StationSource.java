@@ -6,15 +6,14 @@ import com.daypulse.util.ParseFailedException;
 import java.util.List;
 
 /**
- * Unified legal music source contract implemented by local libraries,
- * Radio Browser, and Creative Commons APIs.
+ * Polymorphic source abstraction for live internet radio station catalogs.
  */
-public interface MusicSource {
+public interface StationSource {
 
     String getSourceName();
 
     boolean worksOffline();
 
-    List<Track> browse(String query, String tag, String countryCode)
+    List<Station> fetchStations(StationQuery query)
             throws NetworkUnavailableException, ParseFailedException;
 }

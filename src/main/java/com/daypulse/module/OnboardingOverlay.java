@@ -174,7 +174,6 @@ public class OnboardingOverlay extends StackPane {
                 current.textScalePercent(),
                 current.reduceMotion(),
                 current.alertSoundEnabled(),
-                current.musicFolders(),
                 true);
         context.updateSettings(updated);
 

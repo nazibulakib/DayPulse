@@ -3,78 +3,105 @@ package com.daypulse.ui;
 import com.daypulse.sound.ArtColorExtractor;
 import com.daypulse.sound.PlayerEngine;
 import com.daypulse.sound.PlayerState;
-import com.daypulse.sound.Track;
+import com.daypulse.sound.Station;
+import javafx.animation.Animation;
 import javafx.animation.FadeTransition;
 import javafx.animation.TranslateTransition;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.scene.control.ProgressBar;
+import javafx.scene.control.Slider;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
+import javafx.scene.input.KeyCode;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
+import javafx.scene.shape.Circle;
 import javafx.scene.shape.Rectangle;
 import javafx.util.Duration;
 
 import java.util.function.BooleanSupplier;
 
 /**
- * Compact glass pill displayed above the floating dock whenever a track is loaded
- * and the user is viewing another workspace. Clicking it opens SoundPulse.
+ * Compact floating radio mini-player shown above the dock whenever a station is loaded
+ * and the user is viewing another workspace. Displays station logo, name, pulsing LIVE badge,
+ * play/pause button, and inline volume slider (no duration or seek bar).
  */
 public class MiniPlayer extends VBox {
 
     private final StackPane artBadge = new StackPane();
     private final ImageView artImageView = new ImageView();
     private final javafx.scene.Node fallbackIcon = Icons.soundBars();
-    private final Label titleLabel = new Label("Not Playing");
-    private final Label artistLabel = new Label("");
+    private final Label titleLabel = new Label("Radio Idle");
+    private final Label liveTextLabel = new Label("LIVE");
+    private final Circle liveDot = new Circle(4.0, Color.web("#FF7A7A"));
+    private final HBox liveBadge = new HBox(5);
     private final Button playPauseBtn = new Button();
-    private final ProgressBar progressBar = new ProgressBar(0.0);
+    private final Slider volumeSlider = new Slider(0.0, 1.0, 0.75);
 
+    private FadeTransition livePulse;
     private boolean visibleState = false;
-    private String lastArtTrackId = "";
+    private String lastArtStationKey = "";
+    private boolean syncingVolume = false;
 
     public MiniPlayer(PlayerEngine engine, BooleanSupplier reduceMotion, Runnable onOpenSoundPulse) {
         super(6);
-        setMaxWidth(420);
+        setMaxWidth(450);
         setMaxHeight(USE_PREF_SIZE);
-        setPadding(new Insets(10, 14, 8, 14));
+        setPadding(new Insets(10, 14, 10, 14));
         getStyleClass().add("dock-pill");
         setVisible(false);
         setManaged(false);
         setOpacity(0.0);
 
-        artBadge.setMinSize(34, 34);
-        artBadge.setMaxSize(34, 34);
-        artBadge.setPrefSize(34, 34);
+        artBadge.setMinSize(36, 36);
+        artBadge.setMaxSize(36, 36);
+        artBadge.setPrefSize(36, 36);
         artBadge.setStyle("-fx-background-radius: 10px; -fx-background-color: linear-gradient(to bottom right, #F472B6, #A78BFA);");
 
-        artImageView.setFitWidth(34);
-        artImageView.setFitHeight(34);
+        artImageView.setFitWidth(36);
+        artImageView.setFitHeight(36);
         artImageView.setPreserveRatio(false);
         artImageView.setVisible(false);
-        Rectangle clip = new Rectangle(34, 34);
+        Rectangle clip = new Rectangle(36, 36);
         clip.setArcWidth(10);
         clip.setArcHeight(10);
         artImageView.setClip(clip);
-
         artBadge.getChildren().addAll(fallbackIcon, artImageView);
 
         titleLabel.getStyleClass().add("type-12");
         titleLabel.setStyle("-fx-font-weight: bold;");
-        titleLabel.setMaxWidth(230);
-        artistLabel.getStyleClass().addAll("type-12", "text-muted");
-        artistLabel.setMaxWidth(230);
+        titleLabel.setMaxWidth(175);
 
-        VBox textCol = new VBox(1, titleLabel, artistLabel);
+        liveTextLabel.getStyleClass().addAll("chip-label");
+        liveBadge.getStyleClass().addAll("chip", "chip-coral");
+        liveBadge.setPadding(new Insets(2, 8, 2, 7));
+        liveBadge.setAlignment(Pos.CENTER_LEFT);
+        liveBadge.getChildren().addAll(liveDot, liveTextLabel);
+
+        livePulse = new FadeTransition(Duration.millis(850), liveDot);
+        livePulse.setFromValue(0.35);
+        livePulse.setToValue(1.0);
+        livePulse.setAutoReverse(true);
+        livePulse.setCycleCount(Animation.INDEFINITE);
+
+        VBox textCol = new VBox(3, titleLabel, liveBadge);
         HBox.setHgrow(textCol, Priority.ALWAYS);
+
+        volumeSlider.setPrefWidth(78);
+        volumeSlider.setMinWidth(70);
+        volumeSlider.setAccessibleText("Mini-player radio volume");
+        volumeSlider.setValue(engine.getVolume());
+        volumeSlider.valueProperty().addListener((o, ov, nv) -> {
+            if (!syncingVolume) {
+                engine.setVolume(nv.doubleValue());
+            }
+        });
 
         playPauseBtn.getStyleClass().add("icon-btn");
         playPauseBtn.setAccessibleText("Mini-player Play or Pause");
@@ -85,50 +112,56 @@ public class MiniPlayer extends VBox {
         });
         MotionTokens.installPressScale(playPauseBtn, reduceMotion);
 
-        HBox row = new HBox(12, artBadge, textCol, playPauseBtn);
+        HBox row = new HBox(10, artBadge, textCol, volumeSlider, playPauseBtn);
         row.setAlignment(Pos.CENTER_LEFT);
         row.setOnMouseClicked(e -> {
-            if (e.getTarget() != playPauseBtn && !isDescendantOf(e.getTarget(), playPauseBtn)) {
+            if (e.getTarget() != playPauseBtn && !isDescendantOf(e.getTarget(), playPauseBtn)
+                    && e.getTarget() != volumeSlider && !isDescendantOf(e.getTarget(), volumeSlider)) {
                 onOpenSoundPulse.run();
             }
         });
+
         setFocusTraversable(true);
-        setAccessibleText("Now playing mini-player. Press Enter to open SoundPulse.");
+        setAccessibleText("Live radio mini-player. Press Enter to open SoundPulse.");
         setOnKeyPressed(e -> {
-            if (e.getCode() == javafx.scene.input.KeyCode.ENTER) {
+            if (e.getCode() == KeyCode.ENTER) {
                 onOpenSoundPulse.run();
                 e.consume();
             }
         });
 
-        progressBar.setMaxWidth(Double.MAX_VALUE);
-        progressBar.setPrefHeight(3);
-        progressBar.setMinHeight(3);
-        progressBar.setStyle("-fx-accent: #F472B6; -fx-control-inner-background: rgba(255,255,255,0.12);");
-
-        getChildren().addAll(row, progressBar);
+        getChildren().add(row);
     }
 
-    public void update(PlayerState state, Track track, long posMs, long durMs, boolean onSoundPulse, boolean reduceMotion) {
-        boolean shouldShow = track != null && !onSoundPulse && state != PlayerState.IDLE;
-        if (track != null) {
-            titleLabel.setText(track.getTitle());
-            artistLabel.setText(track.getArtist());
-            if (!track.getId().equals(lastArtTrackId)) {
-                lastArtTrackId = track.getId();
-                applyFallbackVisuals(track);
+    public void update(
+            PlayerState state,
+            Station station,
+            double volume,
+            boolean onSoundPulse,
+            boolean reduceMotion) {
+        boolean shouldShow = station != null && !onSoundPulse && state != PlayerState.IDLE;
+        if (station != null) {
+            titleLabel.setText(station.name());
+            String key = station.canonicalStreamKey();
+            if (!key.equals(lastArtStationKey)) {
+                lastArtStationKey = key;
+                applyFallbackVisuals(station);
             }
         }
+
+        syncingVolume = true;
+        try {
+            if (Math.abs(volumeSlider.getValue() - volume) > 0.01) {
+                volumeSlider.setValue(volume);
+            }
+        } finally {
+            syncingVolume = false;
+        }
+
         boolean active = state == PlayerState.PLAYING || state == PlayerState.BUFFERING || state == PlayerState.LOADING;
         playPauseBtn.setGraphic(active ? Icons.pauseIcon() : Icons.playIcon());
 
-        if (track != null && track.isLiveStream()) {
-            progressBar.setProgress(ProgressBar.INDETERMINATE_PROGRESS);
-        } else if (durMs > 0) {
-            progressBar.setProgress(Math.max(0.0, Math.min(1.0, posMs / (double) durMs)));
-        } else {
-            progressBar.setProgress(0.0);
-        }
+        updateLiveBadge(state, reduceMotion || !shouldShow);
 
         if (shouldShow != visibleState) {
             visibleState = shouldShow;
@@ -137,35 +170,63 @@ public class MiniPlayer extends VBox {
     }
 
     /**
-     * Applies loaded album artwork and tints the mini-player progress accent cleanly.
+     * Applies a loaded station favicon and falls back cleanly to a rose tint if unavailable.
      */
-    public void setArtwork(Track track, Image artwork) {
-        if (track == null || !track.getId().equals(lastArtTrackId)) {
+    public void setArtwork(Station station, Image artwork) {
+        if (station == null || !station.canonicalStreamKey().equals(lastArtStationKey)) {
             return;
         }
         if (artwork != null && !artwork.isError()) {
             artImageView.setImage(artwork);
             artImageView.setVisible(true);
             fallbackIcon.setVisible(false);
-            Color accent = ArtColorExtractor.extractAccent(artwork, track.getTitle());
-            progressBar.setStyle("-fx-accent: " + ArtColorExtractor.toCssRgba(accent, 1.0)
-                    + "; -fx-control-inner-background: rgba(255,255,255,0.12);");
         } else {
-            applyFallbackVisuals(track);
+            applyFallbackVisuals(station);
         }
     }
 
-    private void applyFallbackVisuals(Track track) {
+    private void updateLiveBadge(PlayerState state, boolean pausePulse) {
+        liveBadge.getStyleClass().removeAll("chip-coral", "chip-amber", "chip-blue");
+        if (state == PlayerState.PLAYING) {
+            liveBadge.getStyleClass().add("chip-coral");
+            liveDot.setFill(Color.web("#FF7A7A"));
+            liveTextLabel.setText("LIVE");
+            if (pausePulse) {
+                livePulse.stop();
+                liveDot.setOpacity(1.0);
+            } else if (livePulse.getStatus() != Animation.Status.RUNNING) {
+                livePulse.play();
+            }
+        } else if (state == PlayerState.BUFFERING || state == PlayerState.LOADING) {
+            liveBadge.getStyleClass().add("chip-amber");
+            liveDot.setFill(Color.web("#FFB86B"));
+            liveTextLabel.setText("TUNING");
+            livePulse.stop();
+            liveDot.setOpacity(1.0);
+        } else if (state == PlayerState.ERROR) {
+            liveBadge.getStyleClass().add("chip-coral");
+            liveDot.setFill(Color.web("#FF7A7A"));
+            liveTextLabel.setText("OFFLINE");
+            livePulse.stop();
+            liveDot.setOpacity(1.0);
+        } else {
+            liveBadge.getStyleClass().add("chip-blue");
+            liveDot.setFill(Color.web("#7CC4FF"));
+            liveTextLabel.setText("PAUSED");
+            livePulse.stop();
+            liveDot.setOpacity(0.85);
+        }
+    }
+
+    private void applyFallbackVisuals(Station station) {
         artImageView.setImage(null);
         artImageView.setVisible(false);
         fallbackIcon.setVisible(true);
-        Color[] pair = ArtColorExtractor.gradientPair(track.getTitle());
+        Color[] pair = ArtColorExtractor.gradientPair(station.name());
         String c1 = ArtColorExtractor.toCssRgba(pair[0], 0.92);
         String c2 = ArtColorExtractor.toCssRgba(pair[1], 0.92);
         artBadge.setStyle("-fx-background-radius: 10px; -fx-background-color: linear-gradient(to bottom right, "
                 + c1 + ", " + c2 + ");");
-        progressBar.setStyle("-fx-accent: " + ArtColorExtractor.toCssRgba(pair[0], 1.0)
-                + "; -fx-control-inner-background: rgba(255,255,255,0.12);");
     }
 
     private void animateVisibility(boolean show, boolean reduceMotion) {

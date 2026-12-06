@@ -1,7 +1,6 @@
 package com.daypulse.core;
 
 import java.time.LocalTime;
-import java.util.List;
 
 /**
  * Immutable user preferences persisted in {@code ~/.daypulse/settings.json}.
@@ -17,7 +16,6 @@ public record Settings(
         int textScalePercent,
         boolean reduceMotion,
         boolean alertSoundEnabled,
-        List<String> musicFolders,
         boolean onboardingCompleted) {
 
     public static Settings defaults() {
@@ -32,7 +30,6 @@ public record Settings(
                 100,
                 false,
                 true,
-                List.of(),
                 false);
     }
 
@@ -54,7 +51,6 @@ public record Settings(
         int safeScale = textScalePercent == 0
                 ? 100
                 : Math.max(90, Math.min(130, textScalePercent));
-        List<String> safeFolders = musicFolders == null ? List.of() : List.copyOf(musicFolders);
 
         return new Settings(
                 safeName,
@@ -67,37 +63,36 @@ public record Settings(
                 safeScale,
                 reduceMotion,
                 alertSoundEnabled,
-                safeFolders,
                 onboardingCompleted);
     }
 
     public Settings withUserName(String value) {
         return new Settings(value, city, temperatureUnit, timeFormat, themePreference, bedtime,
-                caffeineHalfLifeHours, textScalePercent, reduceMotion, alertSoundEnabled, musicFolders, onboardingCompleted)
+                caffeineHalfLifeHours, textScalePercent, reduceMotion, alertSoundEnabled, onboardingCompleted)
                 .sanitized();
     }
 
     public Settings withCity(CityLocation value) {
         return new Settings(userName, value, temperatureUnit, timeFormat, themePreference, bedtime,
-                caffeineHalfLifeHours, textScalePercent, reduceMotion, alertSoundEnabled, musicFolders, onboardingCompleted)
+                caffeineHalfLifeHours, textScalePercent, reduceMotion, alertSoundEnabled, onboardingCompleted)
                 .sanitized();
     }
 
     public Settings withThemePreference(ThemePreference value) {
         return new Settings(userName, city, temperatureUnit, timeFormat, value, bedtime,
-                caffeineHalfLifeHours, textScalePercent, reduceMotion, alertSoundEnabled, musicFolders, onboardingCompleted)
+                caffeineHalfLifeHours, textScalePercent, reduceMotion, alertSoundEnabled, onboardingCompleted)
                 .sanitized();
     }
 
     public Settings withReduceMotion(boolean value) {
         return new Settings(userName, city, temperatureUnit, timeFormat, themePreference, bedtime,
-                caffeineHalfLifeHours, textScalePercent, value, alertSoundEnabled, musicFolders, onboardingCompleted)
+                caffeineHalfLifeHours, textScalePercent, value, alertSoundEnabled, onboardingCompleted)
                 .sanitized();
     }
 
     public Settings withOnboardingCompleted(boolean value) {
         return new Settings(userName, city, temperatureUnit, timeFormat, themePreference, bedtime,
-                caffeineHalfLifeHours, textScalePercent, reduceMotion, alertSoundEnabled, musicFolders, value)
+                caffeineHalfLifeHours, textScalePercent, reduceMotion, alertSoundEnabled, value)
                 .sanitized();
     }
 }

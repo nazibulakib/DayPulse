@@ -56,8 +56,10 @@ public class StreakTracker {
         eventBus.subscribe(DayPulseEvent.FocusSessionCompleted.class,
                 e -> applyAction(r -> r.withFocusCompleted(e.durationMinutes())));
         eventBus.subscribe(DayPulseEvent.RecipeScaled.class, e -> applyAction(DailyRecord::withRecipeScaled));
+        eventBus.subscribe(DayPulseEvent.StationTuned.class,
+                e -> applyAction(r -> r.withStationTuned(e.station().name())));
         eventBus.subscribe(DayPulseEvent.ListeningLogged.class,
-                e -> applyAction(r -> r.withListeningSecondsAdded(e.secondsAdded())));
+                e -> applyAction(r -> r.withListeningSecondsAdded(e.secondsAdded(), e.sourceLabel())));
     }
 
     private synchronized void applyAction(java.util.function.UnaryOperator<DailyRecord> updater) {

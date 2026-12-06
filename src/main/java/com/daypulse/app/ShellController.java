@@ -14,7 +14,7 @@ import com.daypulse.module.OnboardingOverlay;
 import com.daypulse.module.SettingsOverlay;
 import com.daypulse.sound.PlayerEngine;
 import com.daypulse.sound.PlayerState;
-import com.daypulse.sound.Track;
+import com.daypulse.sound.Station;
 import com.daypulse.ui.Chip;
 import com.daypulse.ui.FloatingDock;
 import com.daypulse.ui.Icons;
@@ -181,16 +181,6 @@ public class ShellController {
                         event.consume();
                         return;
                     }
-                    case LEFT -> {
-                        context.getPlayerEngine().previous();
-                        event.consume();
-                        return;
-                    }
-                    case RIGHT -> {
-                        context.getPlayerEngine().next();
-                        event.consume();
-                        return;
-                    }
                     default -> {
                     }
                 }
@@ -201,14 +191,6 @@ public class ShellController {
                 switch (event.getCode()) {
                     case SPACE -> {
                         player.togglePlayPause();
-                        event.consume();
-                    }
-                    case LEFT -> {
-                        player.seekRelativeMillis(-5000);
-                        event.consume();
-                    }
-                    case RIGHT -> {
-                        player.seekRelativeMillis(5000);
                         event.consume();
                     }
                     case UP -> {
@@ -344,18 +326,8 @@ public class ShellController {
     private void attachPlayerMiniSync() {
         context.getPlayerEngine().addObserver(new PlayerEngine.Observer() {
             @Override
-            public void onStateChanged(PlayerState state, Track currentTrack) {
+            public void onStateChanged(PlayerState state, Station currentStation) {
                 Platform.runLater(() -> updateMiniPlayer());
-            }
-
-            @Override
-            public void onProgress(long positionMillis, long durationMillis) {
-                Platform.runLater(() -> updateMiniPlayer());
-            }
-
-            @Override
-            public void onSpectrum(float[] normalizedBands) {
-                // MiniPlayer doesn't draw spectrum frames.
             }
 
             @Override
@@ -366,38 +338,34 @@ public class ShellController {
             }
 
             @Override
-            public void onArtworkChanged(Track track, Object embeddedImage) {
-                if (embeddedImage instanceof Image img) {
-                    Platform.runLater(() -> miniPlayer.setArtwork(track, img));
-                }
+            public void onReconnectExhausted(Station failedStation, String reason) {
+                Platform.runLater(() -> toast.show(
+                        "Stream unavailable after 5 retries — open SoundPulse to try a similar station",
+                        isReduceMotion()));
             }
         });
         updateMiniPlayer();
     }
 
-    private String lastMiniArtTrackId = "";
+    private String lastMiniArtStationKey = "";
 
     private void updateMiniPlayer() {
         PlayerEngine engine = context.getPlayerEngine();
         boolean onSoundPulse = activeModule != null && "soundpulse".equals(activeModule.getId());
-        Track track = engine.getCurrentTrack().orElse(null);
+        Station station = engine.getCurrentStation().orElse(null);
         miniPlayer.update(
                 engine.getState(),
-                track,
-                engine.getPositionMillis(),
-                engine.getDurationMillis(),
+                station,
+                engine.getVolume(),
                 onSoundPulse,
                 isReduceMotion());
-        if (track != null && !track.getId().equals(lastMiniArtTrackId)) {
-            lastMiniArtTrackId = track.getId();
-            Object embedded = engine.getEmbeddedArtwork();
-            if (embedded instanceof Image img) {
-                miniPlayer.setArtwork(track, img);
-            } else if (!track.getArtworkUri().isBlank()) {
+        if (station != null && !station.canonicalStreamKey().equals(lastMiniArtStationKey)) {
+            lastMiniArtStationKey = station.canonicalStreamKey();
+            if (!station.favicon().isBlank()) {
                 Thread artLoader = new Thread(() -> context.getArtworkCache()
-                        .loadThumbnail(track.getArtworkUri(), 68)
-                        .ifPresent(img -> Platform.runLater(() -> miniPlayer.setArtwork(track, img))),
-                        "daypulse-mini-art");
+                        .loadThumbnail(station.favicon(), 72)
+                        .ifPresent(img -> Platform.runLater(() -> miniPlayer.setArtwork(station, img))),
+                        "daypulse-mini-logo");
                 artLoader.setDaemon(true);
                 artLoader.start();
             }

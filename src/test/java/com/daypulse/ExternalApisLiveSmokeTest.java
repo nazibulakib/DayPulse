@@ -4,16 +4,12 @@ import com.daypulse.cook.OpenFoodFactsClient;
 import com.daypulse.cook.Recipe;
 import com.daypulse.cook.TheMealDbRecipeSource;
 import com.daypulse.data.JsonStore;
-import com.daypulse.data.SecretsStore;
 import com.daypulse.data.Vault;
 import com.daypulse.net.JdkHttpGateway;
 import com.daypulse.read.FeedService;
 import com.daypulse.read.FeedSourceConfig;
 import com.daypulse.read.HeadlineItem;
 import com.daypulse.read.WikipediaService;
-import com.daypulse.sound.JamendoSource;
-import com.daypulse.sound.Track;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -27,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Live network smoke tests covering TheMealDB, Open Food Facts, Wikipedia REST API,
- * RSS feeds, and optional Jamendo CC v3.0. Excluded from default offline {@code mvn test};
+ * and RSS feeds. Excluded from default offline {@code mvn test};
  * invoke explicitly via {@code mvn test -Dtest.excludedGroups=none}.
  */
 @Tag("live")
@@ -74,16 +70,5 @@ class ExternalApisLiveSmokeTest {
                 .findFirst()
                 .orElse(configs.get(0)));
         assertFalse(bbc.isEmpty(), "Expected live RSS items");
-    }
-
-    @Test
-    void jamendoLiveSearchWhenClientIdPresent() throws Exception {
-        JsonStore json = new JsonStore();
-        SecretsStore secrets = new SecretsStore(Vault.defaultRoot(), json, Clock.systemUTC());
-        Vault vault = new Vault(tempDir.resolve("jamendo"), json, Clock.systemUTC());
-        JamendoSource source = new JamendoSource(new JdkHttpGateway(), secrets, vault);
-        Assumptions.assumeTrue(source.hasClientId(), "Skipping live Jamendo test: no optional client ID configured");
-        List<Track> tracks = source.search("", "chill", JamendoSource.JamendoSort.POPULAR);
-        assertFalse(tracks.isEmpty());
     }
 }

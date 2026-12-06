@@ -1,0 +1,194 @@
+package com.daypulse.sound;
+
+import com.daypulse.data.AtomicFiles;
+import com.daypulse.data.Vault;
+import com.daypulse.util.VaultException;
+import com.google.gson.reflect.TypeToken;
+
+import java.lang.reflect.Type;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+/**
+ * Manages persisted favorite stations, the 6 quick-tune preset slots (populated from favorites),
+ * and the most recent 20 tuned stations inside {@code ~/.daypulse/}.
+ */
+public class StationVaultStore {
+
+    private static final Logger LOG = Logger.getLogger(StationVaultStore.class.getName());
+    public static final int MAX_PRESETS = 6;
+    public static final int MAX_HISTORY = 20;
+
+    private final Vault vault;
+    private final Path favoritesFile;
+    private final Path presetsFile;
+    private final Path historyFile;
+
+    public StationVaultStore(Vault vault) {
+        this.vault = vault;
+        this.favoritesFile = vault.getRoot().resolve("radio-favorites.json");
+        this.presetsFile = vault.getRoot().resolve("radio-presets.json");
+        this.historyFile = vault.getRoot().resolve("radio-history.json");
+    }
+
+    public List<Station> getFavorites() {
+        return readList(favoritesFile);
+    }
+
+    public boolean isFavorite(Station station) {
+        if (station == null) {
+            return false;
+        }
+        String key = identityKey(station);
+        return getFavorites().stream().anyMatch(s -> identityKey(s).equals(key));
+    }
+
+    public boolean toggleFavorite(Station station) throws VaultException {
+        if (station == null) {
+            return false;
+        }
+        List<Station> favs = new ArrayList<>(getFavorites());
+        String key = identityKey(station);
+        int existingIdx = indexOfKey(favs, key);
+        boolean added;
+        if (existingIdx >= 0) {
+            favs.remove(existingIdx);
+            added = false;
+        } else {
+            favs.add(0, station);
+            added = true;
+        }
+        writeList(favoritesFile, favs);
+        syncPresetsFromFavorites(favs);
+        return added;
+    }
+
+    public int importFavorites(List<Station> imported) throws VaultException {
+        if (imported == null || imported.isEmpty()) {
+            return 0;
+        }
+        List<Station> favs = new ArrayList<>(getFavorites());
+        int added = 0;
+        for (Station s : imported) {
+            if (s == null || s.effectiveStreamUrl().isBlank()) {
+                continue;
+            }
+            if (indexOfKey(favs, identityKey(s)) < 0) {
+                favs.add(s);
+                added++;
+            }
+        }
+        writeList(favoritesFile, favs);
+        syncPresetsFromFavorites(favs);
+        return added;
+    }
+
+    /**
+     * Returns up to 6 quick-tune preset slots. Missing slots fall back dynamically from favorites order.
+     */
+    public List<Station> getPresets() {
+        List<Station> stored = readList(presetsFile);
+        List<Station> favs = getFavorites();
+        List<Station> merged = new ArrayList<>(MAX_PRESETS);
+
+        for (Station s : stored) {
+            if (s != null && merged.size() < MAX_PRESETS && indexOfKey(merged, identityKey(s)) < 0) {
+                merged.add(s);
+            }
+        }
+        for (Station f : favs) {
+            if (merged.size() >= MAX_PRESETS) {
+                break;
+            }
+            if (f != null && indexOfKey(merged, identityKey(f)) < 0) {
+                merged.add(f);
+            }
+        }
+        return List.copyOf(merged);
+    }
+
+    public Optional<Station> getPresetSlot(int oneBasedSlot) {
+        if (oneBasedSlot < 1 || oneBasedSlot > MAX_PRESETS) {
+            return Optional.empty();
+        }
+        List<Station> presets = getPresets();
+        int idx = oneBasedSlot - 1;
+        return idx < presets.size() ? Optional.of(presets.get(idx)) : Optional.empty();
+    }
+
+    public List<Station> getHistory() {
+        return readList(historyFile);
+    }
+
+    /**
+     * Prepends a newly tuned station to listening history (deduplicated, capped at 20 entries).
+     */
+    public void recordHistory(Station station) {
+        if (station == null || station.effectiveStreamUrl().isBlank()) {
+            return;
+        }
+        List<Station> history = new ArrayList<>(getHistory());
+        String key = identityKey(station);
+        history.removeIf(s -> identityKey(s).equals(key));
+        history.add(0, station);
+        if (history.size() > MAX_HISTORY) {
+            history = new ArrayList<>(history.subList(0, MAX_HISTORY));
+        }
+        try {
+            writeList(historyFile, history);
+        } catch (VaultException ex) {
+            LOG.log(Level.FINE, "Could not update radio history", ex);
+        }
+    }
+
+    public void clearHistory() throws VaultException {
+        writeList(historyFile, List.of());
+    }
+
+    private void syncPresetsFromFavorites(List<Station> favs) throws VaultException {
+        List<Station> capped = favs.size() > MAX_PRESETS
+                ? List.copyOf(favs.subList(0, MAX_PRESETS))
+                : List.copyOf(favs);
+        writeList(presetsFile, capped);
+    }
+
+    private List<Station> readList(Path file) {
+        if (!Files.exists(file)) {
+            return List.of();
+        }
+        Type listType = TypeToken.getParameterized(List.class, Station.class).getType();
+        try {
+            List<Station> list = vault.getJsonStore().read(file, listType);
+            if (list == null) {
+                return List.of();
+            }
+            return list.stream().filter(s -> s != null && !s.effectiveStreamUrl().isBlank()).toList();
+        } catch (VaultException ex) {
+            LOG.warning("Quarantining corrupt station list " + file.getFileName() + ": " + ex.getMessage());
+            AtomicFiles.quarantine(file, vault.getQuarantineDir(), vault.getClock());
+            return List.of();
+        }
+    }
+
+    private void writeList(Path file, List<Station> stations) throws VaultException {
+        vault.getJsonStore().write(file, stations != null ? stations : List.of());
+    }
+
+    private static String identityKey(Station s) {
+        return !s.uuid().isBlank() ? "uuid:" + s.uuid() : "url:" + s.canonicalStreamKey();
+    }
+
+    private static int indexOfKey(List<Station> list, String key) {
+        for (int i = 0; i < list.size(); i++) {
+            if (identityKey(list.get(i)).equals(key)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+}

@@ -14,21 +14,22 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Extended M3U playlist codec using {@link BufferedReader}, {@link BufferedWriter}, and {@link java.nio.file.Path}.
- * Supports both local files ({@link LocalTrack}) and {@code http(s)://} streams ({@link RemoteTrack}).
+ * Extended M3U codec repurposed for exporting and importing favorite internet radio {@link Station}s
+ * via UTF-8 {@link BufferedReader}, {@link BufferedWriter}, and {@link Path}.
  */
 public final class M3uCodec {
 
     private static final String HEADER = "#EXTM3U";
     private static final String EXTINF_PREFIX = "#EXTINF:";
+    private static final String META_PREFIX = "#EXTDP-META:";
 
     private M3uCodec() {
     }
 
     /**
-     * Writes an extended M3U playlist file using UTF-8 buffered I/O.
+     * Exports favorite radio stations to an extended M3U file.
      */
-    public static void write(Path destination, String playlistTitle, List<Track> tracks) throws VaultException {
+    public static void write(Path destination, String listTitle, List<Station> stations) throws VaultException {
         try {
             Path parent = destination.toAbsolutePath().getParent();
             if (parent != null) {
@@ -37,46 +38,42 @@ public final class M3uCodec {
             try (BufferedWriter writer = Files.newBufferedWriter(destination, StandardCharsets.UTF_8)) {
                 writer.write(HEADER);
                 writer.newLine();
-                if (playlistTitle != null && !playlistTitle.isBlank()) {
-                    writer.write("#PLAYLIST:" + sanitizeLine(playlistTitle));
+                if (listTitle != null && !listTitle.isBlank()) {
+                    writer.write("#PLAYLIST:" + sanitizeLine(listTitle));
                     writer.newLine();
                 }
-                if (tracks != null) {
-                    for (Track track : tracks) {
-                        if (track == null) {
+                if (stations != null) {
+                    for (Station station : stations) {
+                        if (station == null || station.effectiveStreamUrl().isBlank()) {
                             continue;
                         }
-                        long seconds = track.isLiveStream() || track.getDurationMillis() <= 0
-                                ? -1L
-                                : Math.max(1L, Math.round(track.getDurationMillis() / 1000.0));
-                        String label = buildDisplayLabel(track);
-                        writer.write(EXTINF_PREFIX + seconds + "," + label);
+                        String label = buildDisplayLabel(station);
+                        writer.write(EXTINF_PREFIX + "-1," + label);
                         writer.newLine();
-                        String location = (track instanceof LocalTrack lt)
-                                ? lt.getFilePath()
-                                : track.getMediaUri();
-                        writer.write(location);
+                        writer.write(META_PREFIX + encodeMeta(station));
+                        writer.newLine();
+                        writer.write(station.effectiveStreamUrl());
                         writer.newLine();
                     }
                 }
             }
         } catch (IOException ex) {
-            throw new VaultException("Failed writing M3U playlist to " + destination + ": " + ex.getMessage(), ex);
+            throw new VaultException("Failed exporting M3U stations to " + destination + ": " + ex.getMessage(), ex);
         }
     }
 
     /**
-     * Parses an M3U/M3U8 playlist file into domain {@link Track} objects.
+     * Imports radio stations from an M3U or M3U8 file, accepting both DayPulse metadata lines
+     * and standard {@code #EXTINF:-1,Station Name} entries with {@code http(s)://} stream URIs.
      */
-    public static List<Track> read(Path source) throws VaultException {
+    public static List<Station> read(Path source) throws VaultException {
         if (source == null || !Files.isRegularFile(source)) {
             throw new VaultException("M3U file does not exist: " + source);
         }
-        Path baseDir = source.toAbsolutePath().getParent();
-        List<Track> parsed = new ArrayList<>();
-        String pendingArtist = "Unknown Artist";
-        String pendingTitle = null;
-        long pendingDurationMs = -1L;
+        List<Station> parsed = new ArrayList<>();
+        String pendingName = null;
+        String pendingCountry = "";
+        MetaFields pendingMeta = null;
 
         try (BufferedReader reader = Files.newBufferedReader(source, StandardCharsets.UTF_8)) {
             String rawLine;
@@ -89,126 +86,144 @@ public final class M3uCodec {
                     line = line.substring(1).trim();
                 }
                 if (line.startsWith(EXTINF_PREFIX)) {
-                    ExtInfMeta meta = parseExtInf(line.substring(EXTINF_PREFIX.length()));
-                    pendingDurationMs = meta.durationMillis();
-                    pendingArtist = meta.artist();
-                    pendingTitle = meta.title();
+                    ExtInfMeta ext = parseExtInf(line.substring(EXTINF_PREFIX.length()));
+                    pendingName = ext.name();
+                    pendingCountry = ext.country();
+                    continue;
+                }
+                if (line.startsWith(META_PREFIX)) {
+                    pendingMeta = parseMeta(line.substring(META_PREFIX.length()));
                     continue;
                 }
                 if (line.startsWith("#")) {
                     continue;
                 }
 
-                Track track = buildTrack(line, baseDir, pendingTitle, pendingArtist, pendingDurationMs);
-                if (track != null) {
-                    parsed.add(track);
+                if (isHttpStreamUri(line)) {
+                    String name = (pendingName != null && !pendingName.isBlank()) ? pendingName : inferNameFromUrl(line);
+                    if (pendingMeta != null) {
+                        parsed.add(new Station(
+                                pendingMeta.uuid(),
+                                name,
+                                line,
+                                line,
+                                pendingMeta.favicon(),
+                                !pendingMeta.country().isBlank() ? pendingMeta.country() : pendingCountry,
+                                pendingMeta.language(),
+                                pendingMeta.tags(),
+                                pendingMeta.codec().isBlank() ? "MP3" : pendingMeta.codec(),
+                                pendingMeta.bitrate(),
+                                pendingMeta.votes(),
+                                line.toLowerCase(Locale.ROOT).startsWith("https://")));
+                    } else {
+                        parsed.add(new Station(
+                                "m3u-" + Math.abs(line.hashCode()),
+                                name,
+                                line,
+                                line,
+                                "",
+                                pendingCountry,
+                                "",
+                                "m3u",
+                                line.toLowerCase(Locale.ROOT).contains(".m3u8") ? "HLS" : "MP3",
+                                0,
+                                0,
+                                line.toLowerCase(Locale.ROOT).startsWith("https://")));
+                    }
                 }
-                pendingArtist = "Unknown Artist";
-                pendingTitle = null;
-                pendingDurationMs = -1L;
+                pendingName = null;
+                pendingCountry = "";
+                pendingMeta = null;
             }
         } catch (IOException ex) {
-            throw new VaultException("Failed reading M3U playlist from " + source + ": " + ex.getMessage(), ex);
+            throw new VaultException("Failed reading M3U file " + source + ": " + ex.getMessage(), ex);
         }
         return List.copyOf(parsed);
     }
 
-    private record ExtInfMeta(long durationMillis, String artist, String title) {
+    private record ExtInfMeta(String name, String country) {
+    }
+
+    private record MetaFields(String uuid, String country, String language, String tags, String codec,
+                              int bitrate, int votes, String favicon) {
     }
 
     private static ExtInfMeta parseExtInf(String payload) {
         int comma = payload.indexOf(',');
-        long durationMs = -1L;
-        String label = payload.trim();
-        if (comma >= 0) {
-            String durPart = payload.substring(0, comma).trim();
-            int space = durPart.indexOf(' ');
-            if (space > 0) {
-                durPart = durPart.substring(0, space);
-            }
-            try {
-                long secs = Long.parseLong(durPart);
-                if (secs > 0) {
-                    durationMs = secs * 1000L;
-                }
-            } catch (NumberFormatException ignored) {
-                durationMs = -1L;
-            }
-            label = payload.substring(comma + 1).trim();
+        String label = comma >= 0 ? payload.substring(comma + 1).trim() : payload.trim();
+        int sep = label.indexOf(" — ");
+        if (sep > 0) {
+            return new ExtInfMeta(label.substring(0, sep).trim(), label.substring(sep + 3).trim());
         }
-        int dash = label.indexOf(" - ");
-        if (dash > 0) {
-            String artist = label.substring(0, dash).trim();
-            String title = label.substring(dash + 3).trim();
-            return new ExtInfMeta(durationMs, artist.isBlank() ? "Unknown Artist" : artist, title);
-        }
-        return new ExtInfMeta(durationMs, "Unknown Artist", label.isBlank() ? null : label);
+        return new ExtInfMeta(label, "");
     }
 
-    private static Track buildTrack(
-            String location,
-            Path baseDir,
-            String pendingTitle,
-            String pendingArtist,
-            long pendingDurationMs) {
-        String lower = location.toLowerCase(Locale.ROOT);
-        if (lower.startsWith("http://") || lower.startsWith("https://")) {
-            String fallbackTitle = pendingTitle != null ? pendingTitle : extractUrlName(location);
-            return new RemoteTrack(
-                    "m3u:" + Integer.toHexString(location.hashCode()),
-                    fallbackTitle,
-                    pendingArtist,
-                    "Imported M3U",
-                    "",
-                    location,
-                    pendingDurationMs,
-                    "M3U",
-                    pendingDurationMs <= 0 ? "Stream" : "External URL");
+    private static String buildDisplayLabel(Station s) {
+        String name = sanitizeLine(s.name());
+        if (!s.country().isBlank()) {
+            return name + " — " + sanitizeLine(s.country());
         }
+        return name;
+    }
 
-        Path resolved;
-        if (lower.startsWith("file://")) {
-            try {
-                resolved = Path.of(URI.create(location));
-            } catch (IllegalArgumentException ex) {
-                return null;
-            }
-        } else {
-            Path p = Path.of(location);
-            resolved = p.isAbsolute() || baseDir == null ? p : baseDir.resolve(p).normalize();
+    private static String encodeMeta(Station s) {
+        return String.join("|",
+                sanitizeMeta(s.uuid()),
+                sanitizeMeta(s.country()),
+                sanitizeMeta(s.language()),
+                sanitizeMeta(s.tags()),
+                sanitizeMeta(s.codec()),
+                String.valueOf(s.bitrate()),
+                String.valueOf(s.votes()),
+                sanitizeMeta(s.favicon()));
+    }
+
+    private static MetaFields parseMeta(String raw) {
+        String[] parts = raw.split("\\|", -1);
+        String uuid = parts.length > 0 ? parts[0].trim() : "";
+        String country = parts.length > 1 ? parts[1].trim() : "";
+        String lang = parts.length > 2 ? parts[2].trim() : "";
+        String tags = parts.length > 3 ? parts[3].trim() : "";
+        String codec = parts.length > 4 ? parts[4].trim() : "MP3";
+        int bitrate = parseIntSafe(parts.length > 5 ? parts[5].trim() : "0");
+        int votes = parseIntSafe(parts.length > 6 ? parts[6].trim() : "0");
+        String favicon = parts.length > 7 ? parts[7].trim() : "";
+        return new MetaFields(uuid, country, lang, tags, codec, bitrate, votes, favicon);
+    }
+
+    private static boolean isHttpStreamUri(String raw) {
+        try {
+            URI u = URI.create(raw);
+            String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT);
+            return ("http".equals(scheme) || "https".equals(scheme)) && u.getHost() != null;
+        } catch (Exception ex) {
+            return false;
         }
-        String fileName = resolved.getFileName() != null ? resolved.getFileName().toString() : location;
-        String fallbackTitle = pendingTitle != null ? pendingTitle : stripExtension(fileName);
-        return new LocalTrack(
-                resolved.toAbsolutePath().toString(),
-                fallbackTitle,
-                pendingArtist,
-                "Imported M3U",
-                pendingDurationMs);
     }
 
-    private static String buildDisplayLabel(Track track) {
-        String artist = sanitizeLine(track.getArtist());
-        String title = sanitizeLine(track.getTitle());
-        if (artist.isBlank() || "Unknown Artist".equals(artist)) {
-            return title;
+    private static String inferNameFromUrl(String raw) {
+        try {
+            URI u = URI.create(raw);
+            String host = u.getHost();
+            return (host != null && !host.isBlank()) ? host : "Imported Station";
+        } catch (Exception ex) {
+            return "Imported Station";
         }
-        return artist + " - " + title;
     }
 
-    private static String sanitizeLine(String value) {
-        return value == null ? "" : value.replace("\r", " ").replace("\n", " ").trim();
+    private static int parseIntSafe(String s) {
+        try {
+            return Integer.parseInt(s);
+        } catch (Exception ex) {
+            return 0;
+        }
     }
 
-    private static String stripExtension(String name) {
-        int dot = name.lastIndexOf('.');
-        return dot > 0 ? name.substring(0, dot) : name;
+    private static String sanitizeLine(String text) {
+        return text == null ? "" : text.replace('\r', ' ').replace('\n', ' ').trim();
     }
 
-    private static String extractUrlName(String url) {
-        int slash = url.lastIndexOf('/');
-        String tail = slash >= 0 && slash < url.length() - 1 ? url.substring(slash + 1) : url;
-        int q = tail.indexOf('?');
-        return q > 0 ? tail.substring(0, q) : tail;
+    private static String sanitizeMeta(String text) {
+        return sanitizeLine(text).replace('|', ',');
     }
 }

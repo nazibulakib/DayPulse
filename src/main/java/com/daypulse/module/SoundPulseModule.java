@@ -1,39 +1,41 @@
 package com.daypulse.module;
 
 import com.daypulse.app.AppContext;
+import com.daypulse.core.DailyRecord;
 import com.daypulse.core.DayPulseEvent;
 import com.daypulse.core.DayPulseModule;
 import com.daypulse.core.DigestSection;
 import com.daypulse.core.Settings;
 import com.daypulse.core.ThemeMode;
-import com.daypulse.data.SecretsStore;
 import com.daypulse.sound.ArtColorExtractor;
 import com.daypulse.sound.EqPreset;
 import com.daypulse.sound.Equalizer;
-import com.daypulse.sound.JamendoSource;
 import com.daypulse.sound.M3uCodec;
 import com.daypulse.sound.MoodProfile;
 import com.daypulse.sound.PlayerEngine;
 import com.daypulse.sound.PlayerState;
-import com.daypulse.sound.Playlist;
-import com.daypulse.sound.RadioStationTrack;
-import com.daypulse.sound.RepeatMode;
-import com.daypulse.sound.Track;
+import com.daypulse.sound.Station;
+import com.daypulse.sound.StationFilter;
+import com.daypulse.sound.StationQuery;
+import com.daypulse.sound.StationSort;
 import com.daypulse.ui.BarsVisualizer;
 import com.daypulse.ui.Card;
 import com.daypulse.ui.Chip;
 import com.daypulse.ui.CircularVisualizer;
 import com.daypulse.ui.Icons;
 import com.daypulse.ui.MotionTokens;
+import com.daypulse.ui.TuningDialCanvas;
 import com.daypulse.ui.Visualizer;
 import com.daypulse.ui.WaveVisualizer;
-import com.daypulse.util.MissingClientIdException;
 import com.daypulse.util.TimeUtil;
 import com.daypulse.util.VaultException;
 import com.daypulse.weather.SkyState;
+import com.daypulse.weather.WeatherCondition;
 import com.daypulse.weather.WeatherSnapshot;
 import com.daypulse.web.HtmlEscape;
+import javafx.animation.Animation;
 import javafx.animation.AnimationTimer;
+import javafx.animation.FadeTransition;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.concurrent.Task;
@@ -49,21 +51,18 @@ import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
-import javafx.scene.control.MenuButton;
-import javafx.scene.control.MenuItem;
 import javafx.scene.control.ProgressIndicator;
 import javafx.scene.control.Slider;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TextField;
-import javafx.scene.control.TextInputDialog;
+import javafx.scene.control.TextInputControl;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.Tooltip;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
-import javafx.scene.input.ClipboardContent;
-import javafx.scene.input.Dragboard;
-import javafx.scene.input.TransferMode;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -71,68 +70,79 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
+import javafx.scene.shape.Circle;
 import javafx.scene.shape.Rectangle;
-import javafx.stage.DirectoryChooser;
 import javafx.stage.FileChooser;
-import javafx.util.StringConverter;
+import javafx.util.Duration;
 
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * SoundPulse workspace: production audio player with Local Library, Radio Browser,
- * Up Next drag-reorder queue, 10-band AudioEqualizer, Sleep Timer, and 3-style Visualizer.
+ * SoundPulse workspace: live internet radio tuner backed by Radio Browser and the bundled
+ * curated fallback catalog, featuring 6 quick-tune presets (keys 1-6), frequency dial strip,
+ * pulsing LIVE indicator, 3 switchable audio visualizers, 10-band AudioEqualizer, sleep timer,
+ * exponential reconnect backoff, last-20 listening history, and M3U favorites import/export.
  */
 public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Observer {
 
     private static final Logger LOG = Logger.getLogger(SoundPulseModule.class.getName());
 
+    private static final List<String> PRESET_GENRES = List.of(
+            "lofi", "chill", "ambient", "jazz", "acoustic", "focus", "news", "pop", "classical");
+    private static final List<String> DEFAULT_COUNTRIES = List.of(
+            "BD", "United States", "United Kingdom", "Germany", "Canada", "Japan", "France", "India");
+    private static final List<String> DEFAULT_LANGUAGES = List.of(
+            "bengali", "english", "hindi", "french", "german", "spanish", "japanese");
+
     private final AppContext context;
     private final PlayerEngine engine;
     private final List<Visualizer> visualizers = List.of(
-            new BarsVisualizer(),
             new CircularVisualizer(),
+            new BarsVisualizer(),
             new WaveVisualizer());
+    private final Map<String, Image> logoCache = new ConcurrentHashMap<>();
 
     private int activeVisualizerIndex = 0;
     private final Canvas visualizerCanvas = new Canvas(340, 150);
+    private final TuningDialCanvas tuningDial = new TuningDialCanvas();
     private AnimationTimer visualizerTimer;
+    private FadeTransition livePulse;
     private float[] latestSpectrum = new float[64];
     private double visualizerClockSec = 0.0;
     private long lastVisNanos = 0L;
+    private boolean moduleVisible = false;
 
+    private StackPane rootPane;
     private StackPane artCard;
     private ImageView artImageView;
     private Node artFallbackIcon;
     private Color activeAccentColor = Color.web("#F472B6");
-    private String renderedArtTrackId = "";
+    private String renderedArtKey = "";
 
-    private Label trackTitleLabel;
-    private Label trackArtistLabel;
+    private Circle liveDot;
+    private Label liveBadgeLabel;
+    private HBox liveBadgePill;
+    private Label listeningTimerLabel;
+    private Label stationTitleLabel;
+    private Label stationMetaLabel;
+    private Label streamSongLabel;
     private Chip sourceChip;
-    private Chip licenseChip;
     private Button favBtn;
-    private MenuButton addToPlaylistMenuBtn;
-    private ProgressIndicator bufferingSpinner;
-    private Label statusMessageLabel;
-    private Button retryBtn;
     private Button cityMoodBtn;
-    private MoodProfile latestCityMood;
-    private boolean moduleVisible = false;
-
-    private Slider seekSlider;
-    private Label elapsedLabel;
-    private Label durationLabel;
-    private boolean userSeeking = false;
+    private ProgressIndicator bufferingSpinner;
+    private Button retryBtn;
+    private Button similarStationBtn;
+    private Label statusMessageLabel;
 
     private Button playPauseBtn;
-    private ToggleButton shuffleBtn;
-    private Button repeatBtn;
     private ComboBox<String> sleepCombo;
     private Slider volumeSlider;
     private Button muteBtn;
@@ -143,67 +153,67 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
     private final List<Slider> eqSliders = new ArrayList<>();
     private boolean updatingEqUi = false;
 
+    private HBox presetsBar;
     private TabPane browserTabs;
-    private Tab libraryTab;
-    private Tab radioTab;
-    private Tab jamendoTab;
-    private Tab playlistsTab;
+    private Tab forYouTab;
+    private Tab bangladeshTab;
+    private Tab genresTab;
+    private Tab countriesTab;
+    private Tab languagesTab;
+    private Tab searchTab;
     private Tab favoritesTab;
+    private Tab historyTab;
 
-    private ListView<Track> queueListView;
-    private ListView<Track> historyListView;
-    private ListView<Track> libraryListView;
-    private ListView<Track> radioListView;
-    private TextField libraryFilterField;
-    private TextField radioSearchField;
-    private ComboBox<String> radioCountryCombo;
-    private ComboBox<String> radioTagCombo;
-    private Label radioStatusLabel;
+    private ComboBox<StationSort> sortCombo;
+    private CheckBox httpsOnlyCheck;
+    private ComboBox<String> minBitrateCombo;
+    private Label directoryStatusLabel;
 
-    private VBox jamendoSetupCard;
-    private VBox jamendoBrowsePane;
-    private TextField jamendoKeyQuickField;
-    private TextField jamendoSearchField;
-    private ComboBox<JamendoSource.JamendoSort> jamendoSortCombo;
-    private String selectedJamendoTag = "chill";
-    private final List<Button> jamendoMoodButtons = new ArrayList<>();
-    private Label jamendoStatusLabel;
-    private ListView<Track> jamendoListView;
+    private ListView<Station> forYouListView;
+    private ListView<Station> bangladeshListView;
+    private ListView<Station> genresListView;
+    private ListView<Station> countriesListView;
+    private ListView<Station> languagesListView;
+    private ListView<Station> searchListView;
+    private ListView<Station> favoritesListView;
+    private ListView<Station> historyListView;
 
-    private ComboBox<Playlist> playlistCombo;
-    private TextField playlistNameField;
-    private Label playlistsStatusLabel;
-    private ListView<Track> playlistTracksListView;
-    private ListView<Track> favoritesListView;
-    private Label favoritesStatusLabel;
+    private ComboBox<String> countryFacetCombo;
+    private ComboBox<String> languageFacetCombo;
+    private TextField searchField;
+    private String selectedGenre = "lofi";
+    private final List<Button> genreButtons = new ArrayList<>();
 
-    private List<Track> allLocalTracks = List.of();
-    private Task<List<Track>> activeLibraryTask;
-    private Task<List<Track>> activeRadioTask;
-    private Task<List<Track>> activeJamendoTask;
+    private MoodProfile latestCityMood;
+    private Station lastFailedStation;
+    private Task<List<Station>> activeDirectoryTask;
     private Task<Void> activeMoodTask;
 
     public SoundPulseModule(AppContext context) {
         super(
                 "soundpulse",
                 "SoundPulse",
-                "Local music, live radio, Creative Commons streams, EQ, and visualizer",
+                "Live internet radio tuner, presets, 10-band EQ, and spectrum visualizer",
                 "chip-rose");
         this.context = context;
         this.engine = context.getPlayerEngine();
         this.engine.addObserver(this);
+
         this.context.getEventBus().subscribe(DayPulseEvent.SettingsChanged.class,
                 e -> Platform.runLater(() -> {
-                    refreshJamendoMode();
                     refreshCityMoodBadge();
                     syncVisualizerLoopState();
+                    refreshAllLocalStationLists();
                 }));
         this.context.getEventBus().subscribe(DayPulseEvent.WeatherUpdated.class,
                 e -> Platform.runLater(this::refreshCityMoodBadge));
         this.context.getEventBus().subscribe(DayPulseEvent.DemoOverridesChanged.class,
-                e -> Platform.runLater(this::refreshCityMoodBadge));
+                e -> Platform.runLater(() -> {
+                    refreshCityMoodBadge();
+                    refreshAllLocalStationLists();
+                }));
         this.context.getEventBus().subscribe(DayPulseEvent.MoodSoundtrackRequested.class,
-                e -> Platform.runLater(() -> playMood(e.mood())));
+                e -> Platform.runLater(() -> handleExternalTuneRequest(e)));
     }
 
     @Override
@@ -213,38 +223,42 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
 
     @Override
     protected Node buildView() {
-        HBox layout = new HBox(18, buildNowPlayingCard(), buildBrowserCard());
-        layout.setAlignment(Pos.TOP_CENTER);
-        layout.setMaxWidth(1080);
-        layout.setPadding(new Insets(4, 0, 16, 0));
+        VBox page = new VBox(12);
+        page.setMaxWidth(1100);
+        page.setPadding(new Insets(4, 0, 14, 0));
 
-        StackPane root = new StackPane(layout);
-        root.setAlignment(Pos.TOP_CENTER);
+        presetsBar = buildPresetsBar();
+        HBox columns = new HBox(18, buildNowPlayingCard(), buildBrowserCard());
+        columns.setAlignment(Pos.TOP_CENTER);
+        VBox.setVgrow(columns, Priority.ALWAYS);
+
+        page.getChildren().addAll(presetsBar, columns);
+
+        rootPane = new StackPane(page);
+        rootPane.setAlignment(Pos.TOP_CENTER);
+        attachPresetKeyboardHandler(rootPane);
 
         setupVisualizerLoop();
-        refreshJamendoMode();
-        refreshPlaylistsUi(null);
-        refreshFavoritesUi();
-        syncPlayerUi(engine.getState(), engine.getCurrentTrack().orElse(null));
-        syncProgressUi(engine.getPositionMillis(), engine.getDurationMillis());
-        refreshQueueViews();
         refreshCityMoodBadge();
-        scanLocalLibraryAsync();
-        return root;
+        refreshPresetsBar();
+        refreshFavoritesAndHistory();
+        syncPlayerUi(engine.getState(), engine.getCurrentStation().orElse(null));
+        syncStreamMetadata(engine.getStreamTitle());
+        return rootPane;
     }
 
     @Override
     public void onShow() {
         moduleVisible = true;
         syncVisualizerLoopState();
-        if (radioListView != null && radioListView.getItems().isEmpty()) {
-            searchRadioAsync();
-        }
-        refreshJamendoMode();
+        tuningDial.startAnimation();
         refreshCityMoodBadge();
-        refreshPlaylistsUi(null);
-        refreshFavoritesUi();
-        refreshQueueViews();
+        refreshPresetsBar();
+        refreshFavoritesAndHistory();
+        refreshActiveDirectoryTab();
+        if (rootPane != null && rootPane.getScene() != null) {
+            rootPane.requestFocus();
+        }
     }
 
     @Override
@@ -253,73 +267,54 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         if (visualizerTimer != null) {
             visualizerTimer.stop();
         }
+        tuningDial.stopAnimation();
+        if (livePulse != null) {
+            livePulse.stop();
+        }
         cancelBackgroundTasks();
-    }
-
-    private void syncVisualizerLoopState() {
-        if (visualizerTimer == null) {
-            return;
-        }
-        if (moduleVisible && !context.getMotionSettings().isReduceMotion()) {
-            lastVisNanos = 0L;
-            visualizerTimer.start();
-        } else {
-            visualizerTimer.stop();
-            if (moduleVisible) {
-                drawVisualizerFrame();
-            }
-        }
-    }
-
-    private void refreshCityMoodBadge() {
-        if (cityMoodBtn == null) {
-            return;
-        }
-        Settings settings = context.getSettings();
-        WeatherSnapshot snap = context.getLatestWeatherSnapshot();
-        var cityNow = TimeUtil.nowInZone(context.getClock(), settings.city().zoneId()).toLocalTime();
-        SkyState sky = SkyState.compute(snap, cityNow, context.getDemoOverrides());
-        var cond = switch (context.getDemoOverrides().weatherCondition()) {
-            case CLEAR -> com.daypulse.weather.WeatherCondition.CLEAR;
-            case CLOUDY -> com.daypulse.weather.WeatherCondition.OVERCAST;
-            case RAIN -> com.daypulse.weather.WeatherCondition.RAIN;
-            case HEAVY_RAIN -> com.daypulse.weather.WeatherCondition.HEAVY_RAIN;
-            case STORM -> com.daypulse.weather.WeatherCondition.THUNDERSTORM;
-            case LIVE -> snap != null ? snap.currentCondition() : com.daypulse.weather.WeatherCondition.CLEAR;
-        };
-        latestCityMood = context.getMoodMapper().mapMood(cond, sky.phase());
-        cityMoodBtn.setText(settings.city().name() + ": " + latestCityMood.displayLabel());
-        cityMoodBtn.setAccessibleText("Play " + latestCityMood.displayLabel()
-                + " soundtrack for " + settings.city().name());
     }
 
     @Override
     public DigestSection toDigestSection() {
-        Optional<Track> cur = engine.getCurrentTrack();
-        long secs = context.getStreakTracker().getTodayRecord().listeningSeconds();
-        long mins = secs / 60L;
-        int favCount = context.getPlaylistStore().getFavorites().size();
-        String trackLine = cur.map(t -> t.getTitle() + " — " + t.getArtist() + " (" + t.getSourceLabel() + ")")
-                .orElse("No track loaded yet");
-        String html = "<p>Current/Last track: <strong>" + HtmlEscape.escape(trackLine) + "</strong></p>"
-                + "<p>Listening today: <strong>" + mins + " min</strong> (10 min daily streak goal) &middot; "
-                + "Queue: " + engine.getQueue().getItems().size()
-                + " &middot; Favorites: " + favCount + "</p>";
-        String plain = trackLine + " · " + mins + "m listened today";
-        return new DigestSection("soundpulse", "SoundPulse", "#F472B6", html, plain, 5);
+        DailyRecord today = context.getStreakTracker().getTodayRecord();
+        long mins = today.listeningSeconds() / 60L;
+        int stationsCount = today.stationsListenedCount();
+        String topStation = today.topStationName();
+        Optional<Station> cur = engine.getCurrentStation();
+
+        String currentLine = cur.map(s -> s.name() + " (" + s.country() + " · " + s.badgeSummary() + ")")
+                .orElse("No live station tuned yet");
+        String topStr = topStation.isBlank() ? (cur.map(Station::name).orElse("—")) : topStation;
+
+        StringBuilder html = new StringBuilder();
+        html.append("<p>Stations listened today: <strong>").append(stationsCount)
+                .append("</strong> &middot; Listening: <strong>").append(mins).append(" min</strong>")
+                .append(" (10 min daily streak goal)</p>");
+        html.append("<p>Top station: <strong>").append(HtmlEscape.escape(topStr))
+                .append("</strong> &middot; Favorites: ").append(context.getStationVaultStore().getFavorites().size())
+                .append("</p>");
+        html.append("<p>Active / Last tuned: ").append(HtmlEscape.escape(currentLine)).append("</p>");
+
+        String plain = stationsCount + " station(s) · " + mins + " min · Top: " + topStr;
+        return new DigestSection("soundpulse", "SoundPulse Radio", "#F472B6", html.toString(), plain, 5);
     }
 
     @Override
-    public void onStateChanged(PlayerState state, Track currentTrack) {
+    public void onStateChanged(PlayerState state, Station currentStation) {
         Platform.runLater(() -> {
-            syncPlayerUi(state, currentTrack);
-            refreshQueueViews();
+            syncPlayerUi(state, currentStation);
+            refreshPresetsBar();
+            refreshFavoritesAndHistory();
         });
     }
 
     @Override
-    public void onProgress(long positionMillis, long durationMillis) {
-        Platform.runLater(() -> syncProgressUi(positionMillis, durationMillis));
+    public void onListeningTick(long sessionListeningSeconds) {
+        Platform.runLater(() -> {
+            if (listeningTimerLabel != null) {
+                listeningTimerLabel.setText("Listening " + formatSeconds(sessionListeningSeconds));
+            }
+        });
     }
 
     @Override
@@ -333,34 +328,80 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
     public void onStatusMessage(String message) {
         Platform.runLater(() -> {
             if (statusMessageLabel != null) {
-                statusMessageLabel.setText(message);
-                statusMessageLabel.setVisible(message != null && !message.isBlank());
-                statusMessageLabel.setManaged(message != null && !message.isBlank());
+                boolean hasText = message != null && !message.isBlank();
+                statusMessageLabel.setText(hasText ? message : "");
+                statusMessageLabel.setVisible(hasText);
+                statusMessageLabel.setManaged(hasText);
             }
         });
     }
 
     @Override
-    public void onArtworkChanged(Track track, Object embeddedImage) {
-        if (embeddedImage instanceof Image img) {
-            Platform.runLater(() -> {
-                if (engine.getCurrentTrack().map(cur -> cur.getId().equals(track.getId())).orElse(false)) {
-                    renderedArtTrackId = track.getId();
-                    applyLoadedArtwork(track, img);
-                }
-            });
+    public void onStreamMetadataChanged(String nowPlayingText) {
+        Platform.runLater(() -> syncStreamMetadata(nowPlayingText));
+    }
+
+    @Override
+    public void onReconnectExhausted(Station failedStation, String reason) {
+        Platform.runLater(() -> {
+            this.lastFailedStation = failedStation;
+            if (similarStationBtn != null) {
+                similarStationBtn.setVisible(true);
+                similarStationBtn.setManaged(true);
+            }
+            onStatusMessage("Stream unreachable after 5 attempts — try a similar station.");
+        });
+    }
+
+    private HBox buildPresetsBar() {
+        HBox bar = new HBox(8);
+        bar.getStyleClass().add("glass-card-subtle");
+        bar.setAlignment(Pos.CENTER_LEFT);
+        bar.setPadding(new Insets(8, 12, 8, 12));
+
+        Label lbl = new Label("Presets (1–6):");
+        lbl.getStyleClass().addAll("type-12", "text-muted");
+        bar.getChildren().add(lbl);
+        return bar;
+    }
+
+    private void refreshPresetsBar() {
+        if (presetsBar == null) {
+            return;
+        }
+        Node headerLbl = presetsBar.getChildren().get(0);
+        presetsBar.getChildren().setAll(headerLbl);
+        List<Station> presets = context.getStationVaultStore().getPresets();
+        boolean offline = isOffline();
+        for (int i = 0; i < 6; i++) {
+            int slot = i + 1;
+            Station s = i < presets.size() ? presets.get(i) : null;
+            Button btn = new Button(s != null ? slot + ": " + truncate(s.name(), 18) : slot + ": Empty");
+            btn.getStyleClass().addAll("chip-btn", "type-12");
+            btn.setDisable(s == null || offline);
+            if (offline && s != null) {
+                btn.setOpacity(0.55);
+                btn.setTooltip(new Tooltip(s.name() + " (Offline — reconnect to stream)"));
+            } else if (s != null) {
+                btn.setTooltip(new Tooltip("Key " + slot + " — Tune " + s.name()));
+            }
+            btn.setAccessibleText(s != null ? "Preset " + slot + ": " + s.name() : "Preset slot " + slot + " empty");
+            if (s != null) {
+                btn.setOnAction(e -> engine.tune(s));
+            }
+            presetsBar.getChildren().add(btn);
         }
     }
 
     private Card buildNowPlayingCard() {
         Card card = new Card(12);
-        card.setPrefWidth(460);
-        card.setMinWidth(410);
+        card.setPrefWidth(455);
+        card.setMinWidth(405);
 
-        // Visualizer switcher + EQ toggle
         HBox topBar = new HBox(8);
         topBar.setAlignment(Pos.CENTER_LEFT);
-        Button visBtn = new Button("Visualizer: Bars");
+
+        Button visBtn = new Button("Visualizer: Circular");
         visBtn.setAccessibleText("Switch audio visualizer style");
         visBtn.getStyleClass().addAll("chip-btn", "type-12");
         visBtn.setOnAction(e -> {
@@ -370,12 +411,12 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         });
 
         cityMoodBtn = new Button("Mood: Chill");
-        cityMoodBtn.setAccessibleText("Play city weather mood soundtrack");
+        cityMoodBtn.setAccessibleText("Tune city weather mood station");
         cityMoodBtn.getStyleClass().addAll("chip-btn", "chip-amber", "type-12");
-        cityMoodBtn.setTooltip(new Tooltip("Play soundtrack matched to active city weather & solar phase"));
+        cityMoodBtn.setTooltip(new Tooltip("Tune top-rated working station for current city weather"));
         cityMoodBtn.setOnAction(e -> {
             if (latestCityMood != null) {
-                playMood(latestCityMood);
+                tuneMoodStation(latestCityMood);
             }
         });
 
@@ -392,7 +433,6 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         });
         topBar.getChildren().addAll(visBtn, cityMoodBtn, topSpacer, eqToggleBtn);
 
-        // Album art + visualizer stage
         artFallbackIcon = Icons.soundBars();
         artImageView = new ImageView();
         artImageView.setFitWidth(130);
@@ -415,32 +455,53 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         visualizerCanvas.widthProperty().bind(visPane.widthProperty());
         visualizerCanvas.heightProperty().bind(visPane.heightProperty());
 
-        HBox stageRow = new HBox(16, artCard, visPane);
+        HBox stageRow = new HBox(14, artCard, visPane);
         stageRow.setAlignment(Pos.CENTER_LEFT);
         HBox.setHgrow(visPane, Priority.ALWAYS);
 
-        // Track info
-        trackTitleLabel = new Label("Select a track or live radio station");
-        trackTitleLabel.getStyleClass().addAll("font-serif", "type-20");
-        trackTitleLabel.setWrapText(true);
+        liveDot = new Circle(4.5, Color.web("#FF7A7A"));
+        liveBadgeLabel = new Label("IDLE");
+        liveBadgeLabel.getStyleClass().add("chip-label");
+        liveBadgePill = new HBox(6, liveDot, liveBadgeLabel);
+        liveBadgePill.getStyleClass().addAll("chip", "chip-coral");
+        liveBadgePill.setPadding(new Insets(3, 10, 3, 9));
+        liveBadgePill.setAlignment(Pos.CENTER_LEFT);
 
-        trackArtistLabel = new Label("Local Library · Radio Browser");
-        trackArtistLabel.getStyleClass().addAll("type-14", "text-muted");
+        livePulse = new FadeTransition(Duration.millis(850), liveDot);
+        livePulse.setFromValue(0.35);
+        livePulse.setToValue(1.0);
+        livePulse.setAutoReverse(true);
+        livePulse.setCycleCount(Animation.INDEFINITE);
+
+        listeningTimerLabel = new Label("Listening 0:00");
+        listeningTimerLabel.getStyleClass().addAll("type-12", "text-muted");
+
+        Region liveSpacer = new Region();
+        HBox.setHgrow(liveSpacer, Priority.ALWAYS);
+        HBox liveRow = new HBox(8, liveBadgePill, liveSpacer, listeningTimerLabel);
+        liveRow.setAlignment(Pos.CENTER_LEFT);
+
+        stationTitleLabel = new Label("Choose any live radio station");
+        stationTitleLabel.getStyleClass().addAll("font-serif", "type-20");
+        stationTitleLabel.setWrapText(true);
+
+        stationMetaLabel = new Label("Radio Browser · Bundled Curated Stations");
+        stationMetaLabel.getStyleClass().addAll("type-14", "text-muted");
+        stationMetaLabel.setWrapText(true);
+
+        streamSongLabel = new Label("");
+        streamSongLabel.getStyleClass().addAll("type-12", "text-muted");
+        streamSongLabel.setVisible(false);
+        streamSongLabel.setManaged(false);
+        streamSongLabel.setWrapText(true);
 
         sourceChip = new Chip("Idle", "chip-rose", null);
-        licenseChip = new Chip("Streaming / Local", "chip-blue", null);
         favBtn = new Button();
         favBtn.getStyleClass().add("icon-btn");
-        favBtn.setAccessibleText("Favorite Track");
+        favBtn.setAccessibleText("Favorite Station");
         favBtn.setGraphic(Icons.heartIcon(false));
-        favBtn.setTooltip(new Tooltip("Toggle Favorite"));
-        favBtn.setOnAction(e -> toggleFavoriteCurrentTrack());
-
-        addToPlaylistMenuBtn = new MenuButton("+ Playlist");
-        addToPlaylistMenuBtn.getStyleClass().addAll("chip-btn", "type-12");
-        addToPlaylistMenuBtn.setOnShowing(e -> populatePlaylistMenu(
-                addToPlaylistMenuBtn,
-                engine.getCurrentTrack().orElse(null)));
+        favBtn.setTooltip(new Tooltip("Add/Remove Favorite"));
+        favBtn.setOnAction(e -> toggleFavoriteCurrent());
 
         bufferingSpinner = new ProgressIndicator();
         bufferingSpinner.setMaxSize(18, 18);
@@ -453,7 +514,13 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         retryBtn.setManaged(false);
         retryBtn.setOnAction(e -> engine.retryCurrent());
 
-        HBox badgeRow = new HBox(8, sourceChip, licenseChip, favBtn, addToPlaylistMenuBtn, bufferingSpinner, retryBtn);
+        similarStationBtn = new Button("Try a similar station");
+        similarStationBtn.getStyleClass().addAll("chip-btn", "chip-amber", "type-12");
+        similarStationBtn.setVisible(false);
+        similarStationBtn.setManaged(false);
+        similarStationBtn.setOnAction(e -> trySimilarStation());
+
+        HBox badgeRow = new HBox(8, sourceChip, favBtn, bufferingSpinner, retryBtn, similarStationBtn);
         badgeRow.setAlignment(Pos.CENTER_LEFT);
 
         statusMessageLabel = new Label("");
@@ -462,61 +529,13 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         statusMessageLabel.setVisible(false);
         statusMessageLabel.setManaged(false);
 
-        // Seek bar
-        seekSlider = new Slider(0, 100, 0);
-        seekSlider.setAccessibleText("Playback seek position");
-        seekSlider.setOnMousePressed(e -> userSeeking = true);
-        seekSlider.setOnMouseReleased(e -> {
-            userSeeking = false;
-            if (engine.getDurationMillis() > 0) {
-                long target = Math.round((seekSlider.getValue() / 100.0) * engine.getDurationMillis());
-                engine.seekMillis(target);
-            }
-        });
-        elapsedLabel = new Label("0:00");
-        elapsedLabel.getStyleClass().addAll("type-12", "text-muted");
-        durationLabel = new Label("0:00");
-        durationLabel.getStyleClass().addAll("type-12", "text-muted");
-        Region timeSpacer = new Region();
-        HBox.setHgrow(timeSpacer, Priority.ALWAYS);
-        HBox timeRow = new HBox(8, elapsedLabel, timeSpacer, durationLabel);
-
-        // Transport controls
-        shuffleBtn = new ToggleButton("Shuffle");
-        shuffleBtn.getStyleClass().addAll("chip-btn", "type-12");
-        shuffleBtn.setSelected(engine.getQueue().isShuffle());
-        shuffleBtn.setOnAction(e -> engine.setShuffle(shuffleBtn.isSelected()));
-
-        Button prevBtn = new Button();
-        prevBtn.getStyleClass().add("icon-btn");
-        prevBtn.setAccessibleText("Previous Track");
-        prevBtn.setGraphic(Icons.prevIcon());
-        prevBtn.setOnAction(e -> engine.previous());
-
         playPauseBtn = new Button();
         playPauseBtn.getStyleClass().add("dp-primary-btn");
-        playPauseBtn.setAccessibleText("Play or Pause");
+        playPauseBtn.setAccessibleText("Play or Pause Radio");
         playPauseBtn.setGraphic(Icons.playIcon());
         playPauseBtn.setOnAction(e -> engine.togglePlayPause());
         MotionTokens.installPressScale(playPauseBtn, () -> context.getMotionSettings().isReduceMotion());
 
-        Button nextBtn = new Button();
-        nextBtn.getStyleClass().add("icon-btn");
-        nextBtn.setAccessibleText("Next Track");
-        nextBtn.setGraphic(Icons.nextIcon());
-        nextBtn.setOnAction(e -> engine.next());
-
-        repeatBtn = new Button(engine.getQueue().getRepeatMode().getLabel());
-        repeatBtn.getStyleClass().addAll("chip-btn", "type-12");
-        repeatBtn.setOnAction(e -> {
-            engine.cycleRepeatMode();
-            repeatBtn.setText(engine.getQueue().getRepeatMode().getLabel());
-        });
-
-        HBox transportRow = new HBox(10, shuffleBtn, prevBtn, playPauseBtn, nextBtn, repeatBtn);
-        transportRow.setAlignment(Pos.CENTER);
-
-        // Volume + Sleep Timer
         muteBtn = new Button();
         muteBtn.getStyleClass().add("icon-btn");
         muteBtn.setAccessibleText("Mute");
@@ -527,84 +546,84 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         });
 
         volumeSlider = new Slider(0, 1, engine.getVolume());
-        volumeSlider.setAccessibleText("Master volume");
-        volumeSlider.setPrefWidth(120);
+        volumeSlider.setAccessibleText("Radio volume");
+        volumeSlider.setPrefWidth(130);
         volumeSlider.valueProperty().addListener((o, ov, nv) -> engine.setVolume(nv.doubleValue()));
 
         sleepCombo = new ComboBox<>(FXCollections.observableArrayList(
                 "Sleep: Off", "Sleep: 15m", "Sleep: 30m", "Sleep: 45m", "Sleep: 60m"));
         sleepCombo.getStyleClass().add("dp-combo");
+        sleepCombo.setAccessibleText("Radio sleep timer");
         sleepCombo.setValue("Sleep: Off");
         sleepCombo.setOnAction(e -> applySleepSelection());
 
-        Region volSpacer = new Region();
-        HBox.setHgrow(volSpacer, Priority.ALWAYS);
-        HBox bottomControls = new HBox(8, muteBtn, volumeSlider, volSpacer, sleepCombo);
-        bottomControls.setAlignment(Pos.CENTER_LEFT);
+        Region ctrlSpacer = new Region();
+        HBox.setHgrow(ctrlSpacer, Priority.ALWAYS);
+        HBox controlsRow = new HBox(10, playPauseBtn, muteBtn, volumeSlider, ctrlSpacer, sleepCombo);
+        controlsRow.setAlignment(Pos.CENTER_LEFT);
 
         eqPanel = buildEqPanel();
         eqPanel.setVisible(false);
         eqPanel.setManaged(false);
 
+        Label legalNote = new Label("Live streaming only — never downloaded or recorded · Attribution: Radio Browser API");
+        legalNote.getStyleClass().addAll("type-12", "text-subtle");
+        legalNote.setWrapText(true);
+
         card.getChildren().addAll(
-                topBar, stageRow, trackTitleLabel, trackArtistLabel, badgeRow, statusMessageLabel,
-                seekSlider, timeRow, transportRow, bottomControls, eqPanel);
+                topBar, stageRow, tuningDial, liveRow, stationTitleLabel, stationMetaLabel,
+                streamSongLabel, badgeRow, statusMessageLabel, controlsRow, eqPanel, legalNote);
         return card;
     }
 
     private VBox buildEqPanel() {
-        VBox box = new VBox(10);
+        VBox box = new VBox(8);
         box.getStyleClass().add("glass-card-subtle");
 
-        Equalizer eq = engine.getEqualizer();
         eqEnabledCheck = new CheckBox("EQ On");
         eqEnabledCheck.getStyleClass().add("dp-check");
-        eqEnabledCheck.setSelected(eq.isEnabled());
+        eqEnabledCheck.setSelected(engine.getEqualizer().isEnabled());
         eqEnabledCheck.setOnAction(e -> engine.setEqualizerEnabled(eqEnabledCheck.isSelected()));
 
         eqPresetCombo = new ComboBox<>(FXCollections.observableArrayList(EqPreset.values()));
         eqPresetCombo.getStyleClass().add("dp-combo");
-        eqPresetCombo.setValue(eq.getPreset());
+        eqPresetCombo.setValue(engine.getEqualizer().getPreset());
         eqPresetCombo.setOnAction(e -> {
-            if (updatingEqUi || eqPresetCombo.getValue() == null) {
-                return;
+            if (!updatingEqUi && eqPresetCombo.getValue() != EqPreset.CUSTOM) {
+                engine.applyEqualizerPreset(eqPresetCombo.getValue());
+                syncEqSlidersFromEngine();
             }
-            engine.applyEqualizerPreset(eqPresetCombo.getValue());
-            syncEqSlidersFromEngine();
         });
 
-        HBox eqHead = new HBox(12, eqEnabledCheck, eqPresetCombo);
-        eqHead.setAlignment(Pos.CENTER_LEFT);
+        HBox eqTop = new HBox(10, eqEnabledCheck, eqPresetCombo);
+        eqTop.setAlignment(Pos.CENTER_LEFT);
 
         HBox bandsRow = new HBox(6);
         bandsRow.setAlignment(Pos.CENTER);
         eqSliders.clear();
-        String[] labels = {"32", "64", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"};
-        double[] gains = eq.getBandGains();
-
+        double[] gains = engine.getEqualizer().getBandGains();
         for (int i = 0; i < Equalizer.BAND_COUNT; i++) {
-            final int bandIdx = i;
+            int idx = i;
             Slider s = new Slider(Equalizer.MIN_GAIN_DB, Equalizer.MAX_GAIN_DB, gains[i]);
             s.setOrientation(Orientation.VERTICAL);
-            s.setPrefHeight(86);
+            s.setPrefHeight(78);
+            s.setAccessibleText("Equalizer band " + Equalizer.BAND_LABELS[i] + " Hz");
             s.valueProperty().addListener((o, ov, nv) -> {
                 if (!updatingEqUi) {
-                    engine.setEqualizerBand(bandIdx, nv.doubleValue());
+                    engine.setEqualizerBand(idx, nv.doubleValue());
                     updatingEqUi = true;
                     eqPresetCombo.setValue(EqPreset.CUSTOM);
                     updatingEqUi = false;
                 }
             });
             eqSliders.add(s);
-            Label freq = new Label(labels[i]);
-            freq.getStyleClass().addAll("type-12", "text-muted");
-            VBox col = new VBox(4, s, freq);
+            Label freqLbl = new Label(Equalizer.BAND_LABELS[i]);
+            freqLbl.getStyleClass().addAll("type-12", "text-subtle");
+            VBox col = new VBox(4, s, freqLbl);
             col.setAlignment(Pos.CENTER);
-            HBox.setHgrow(col, Priority.ALWAYS);
             bandsRow.getChildren().add(col);
         }
-
-        box.getChildren().addAll(eqHead, bandsRow);
+        box.getChildren().addAll(eqTop, bandsRow);
         return box;
     }
 
@@ -613,667 +632,668 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         HBox.setHgrow(card, Priority.ALWAYS);
         card.setMaxWidth(Double.MAX_VALUE);
 
-        browserTabs = new TabPane();
+        sortCombo = new ComboBox<>(FXCollections.observableArrayList(StationSort.values()));
+        sortCombo.getStyleClass().add("dp-combo");
+        sortCombo.setAccessibleText("Sort radio stations");
+        sortCombo.setValue(StationSort.VOTES);
+        sortCombo.setOnAction(e -> refreshActiveDirectoryTab());
+
+        httpsOnlyCheck = new CheckBox("HTTPS only");
+        httpsOnlyCheck.getStyleClass().addAll("dp-check", "type-12");
+        httpsOnlyCheck.setSelected(true);
+        httpsOnlyCheck.setAccessibleText("Prefer HTTPS radio streams only");
+        httpsOnlyCheck.setOnAction(e -> refreshActiveDirectoryTab());
+
+        minBitrateCombo = new ComboBox<>(FXCollections.observableArrayList(
+                "Any kbps", "64+ kbps", "128+ kbps", "192+ kbps"));
+        minBitrateCombo.getStyleClass().add("dp-combo");
+        minBitrateCombo.setAccessibleText("Minimum bitrate filter");
+        minBitrateCombo.setValue("Any kbps");
+        minBitrateCombo.setOnAction(e -> refreshActiveDirectoryTab());
+
+        Button refreshBtn = new Button("Refresh");
+        refreshBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
+        refreshBtn.setOnAction(e -> refreshActiveDirectoryTab());
+
+        HBox filterBar = new HBox(8, sortCombo, httpsOnlyCheck, minBitrateCombo, refreshBtn);
+        filterBar.setAlignment(Pos.CENTER_LEFT);
+
+        directoryStatusLabel = new Label("Live Radio Browser directory · Playable MP3 / AAC / HLS streams");
+        directoryStatusLabel.getStyleClass().addAll("type-12", "text-muted");
+        directoryStatusLabel.setWrapText(true);
+
+        forYouListView = createStationListView("Loading mood stations...");
+        bangladeshListView = createStationListView("Loading Bangladesh stations...");
+        genresListView = createStationListView("Select a tag above...");
+        countriesListView = createStationListView("Choose a country above...");
+        languagesListView = createStationListView("Choose a language above...");
+        searchListView = createStationListView("Enter keywords to search global stations...");
+        favoritesListView = createStationListView("No favorite stations yet — click ♥ on any station card.");
+        historyListView = createStationListView("No tuned station history yet.");
+
+        forYouTab = new Tab("For You", wrapList(forYouListView));
+        bangladeshTab = new Tab("Bangladesh", wrapList(bangladeshListView));
+        genresTab = buildGenresTab();
+        countriesTab = buildCountriesTab();
+        languagesTab = buildLanguagesTab();
+        searchTab = buildSearchTab();
+        favoritesTab = buildFavoritesTab();
+        historyTab = buildHistoryTab();
+
+        browserTabs = new TabPane(
+                forYouTab, bangladeshTab, genresTab, countriesTab,
+                languagesTab, searchTab, favoritesTab, historyTab);
         browserTabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
+        browserTabs.getSelectionModel().selectedItemProperty().addListener((o, ov, nv) -> refreshActiveDirectoryTab());
         VBox.setVgrow(browserTabs, Priority.ALWAYS);
 
-        libraryTab = buildLibraryTab();
-        radioTab = buildRadioTab();
-        jamendoTab = buildJamendoTab();
-        playlistsTab = buildPlaylistsTab();
-        favoritesTab = buildFavoritesTab();
-
-        browserTabs.getTabs().addAll(
-                buildQueueTab(),
-                libraryTab,
-                radioTab,
-                jamendoTab,
-                playlistsTab,
-                favoritesTab);
-        card.getChildren().add(browserTabs);
+        card.getChildren().addAll(filterBar, directoryStatusLabel, browserTabs);
         return card;
     }
 
-    private Tab buildQueueTab() {
-        queueListView = new ListView<>();
-        queueListView.setPrefHeight(330);
-        queueListView.setCellFactory(lv -> new QueueCell());
-
-        Button upBtn = new Button("Move Up");
-        upBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
-        upBtn.setOnAction(e -> {
-            int idx = queueListView.getSelectionModel().getSelectedIndex();
-            if (idx > 0) {
-                engine.moveQueueItem(idx, idx - 1);
-                refreshQueueViews();
-                queueListView.getSelectionModel().select(idx - 1);
-            }
-        });
-
-        Button downBtn = new Button("Move Down");
-        downBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
-        downBtn.setOnAction(e -> {
-            int idx = queueListView.getSelectionModel().getSelectedIndex();
-            if (idx >= 0 && idx + 1 < queueListView.getItems().size()) {
-                engine.moveQueueItem(idx, idx + 1);
-                refreshQueueViews();
-                queueListView.getSelectionModel().select(idx + 1);
-            }
-        });
-
-        Button removeBtn = new Button("Remove");
-        removeBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
-        removeBtn.setOnAction(e -> {
-            int idx = queueListView.getSelectionModel().getSelectedIndex();
-            if (idx >= 0) {
-                engine.removeQueueItem(idx);
-                refreshQueueViews();
-            }
-        });
-
-        Button clearBtn = new Button("Clear");
-        clearBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
-        clearBtn.setOnAction(e -> {
-            engine.clearQueue();
-            refreshQueueViews();
-        });
-
-        HBox actions = new HBox(8, upBtn, downBtn, removeBtn, clearBtn);
-
-        Label histHeader = new Label("Recently Played");
-        histHeader.getStyleClass().addAll("type-12", "text-muted");
-        historyListView = new ListView<>();
-        historyListView.setPrefHeight(120);
-        historyListView.setCellFactory(lv -> simpleTrackCell());
-        historyListView.setOnMouseClicked(e -> {
-            if (e.getClickCount() == 2) {
-                Track t = historyListView.getSelectionModel().getSelectedItem();
-                if (t != null) {
-                    engine.playTracks(List.of(t), 0);
-                }
-            }
-        });
-
-        VBox content = new VBox(10, queueListView, actions, histHeader, historyListView);
-        content.setPadding(new Insets(10, 0, 0, 0));
-        return new Tab("Up Next", content);
-    }
-
-    private Tab buildLibraryTab() {
-        libraryFilterField = new TextField();
-        libraryFilterField.setPromptText("Filter local tracks...");
-        libraryFilterField.getStyleClass().add("dp-field");
-        libraryFilterField.textProperty().addListener((o, ov, nv) -> applyLibraryFilter());
-
-        Button addFolderBtn = new Button("Choose Folder");
-        addFolderBtn.getStyleClass().addAll("dp-primary-btn", "type-12");
-        addFolderBtn.setOnAction(e -> pickAndAddMusicFolder());
-
-        Button rescanBtn = new Button("Rescan");
-        rescanBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
-        rescanBtn.setOnAction(e -> scanLocalLibraryAsync());
-
-        HBox top = new HBox(8, libraryFilterField, addFolderBtn, rescanBtn);
-        HBox.setHgrow(libraryFilterField, Priority.ALWAYS);
-
-        libraryListView = new ListView<>();
-        libraryListView.setPrefHeight(420);
-        libraryListView.setCellFactory(lv -> simpleTrackCell());
-        libraryListView.setPlaceholder(new Label("No local MP3/M4A/WAV files yet. Choose a music folder."));
-        libraryListView.setOnMouseClicked(e -> {
-            if (e.getClickCount() == 2) {
-                int idx = libraryListView.getSelectionModel().getSelectedIndex();
-                if (idx >= 0) {
-                    engine.playTracks(List.copyOf(libraryListView.getItems()), idx);
-                }
-            }
-        });
-
-        Button playSelBtn = new Button("Play Selected");
-        playSelBtn.getStyleClass().addAll("dp-primary-btn", "type-12");
-        playSelBtn.setOnAction(e -> {
-            int idx = libraryListView.getSelectionModel().getSelectedIndex();
-            if (idx >= 0) {
-                engine.playTracks(List.copyOf(libraryListView.getItems()), idx);
-            }
-        });
-
-        Button queueSelBtn = new Button("Add to Queue");
-        queueSelBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
-        queueSelBtn.setOnAction(e -> {
-            Track t = libraryListView.getSelectionModel().getSelectedItem();
-            if (t != null) {
-                engine.addToQueue(t);
-                refreshQueueViews();
-            }
-        });
-
-        Button playNextBtn = new Button("Play Next");
-        playNextBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
-        playNextBtn.setOnAction(e -> {
-            Track t = libraryListView.getSelectionModel().getSelectedItem();
-            if (t != null) {
-                engine.playNextInQueue(t);
-                refreshQueueViews();
-            }
-        });
-
-        MenuButton libPlaylistBtn = new MenuButton("+ Playlist");
-        libPlaylistBtn.getStyleClass().addAll("chip-btn", "type-12");
-        libPlaylistBtn.setOnShowing(e -> populatePlaylistMenu(
-                libPlaylistBtn,
-                libraryListView.getSelectionModel().getSelectedItem()));
-
-        HBox actions = new HBox(8, playSelBtn, playNextBtn, queueSelBtn, libPlaylistBtn);
-        VBox content = new VBox(10, top, libraryListView, actions);
-        content.setPadding(new Insets(10, 0, 0, 0));
-        return new Tab("Library", content);
-    }
-
-    private Tab buildRadioTab() {
-        radioSearchField = new TextField();
-        radioSearchField.setPromptText("Search radio stations...");
-        radioSearchField.getStyleClass().add("dp-field");
-        radioSearchField.setOnAction(e -> searchRadioAsync());
-
-        radioCountryCombo = new ComboBox<>(FXCollections.observableArrayList(
-                "All Countries", "BD (Bangladesh)", "US", "GB", "DE", "JP"));
-        radioCountryCombo.getStyleClass().add("dp-combo");
-        radioCountryCombo.setValue("BD (Bangladesh)");
-        radioCountryCombo.setOnAction(e -> searchRadioAsync());
-
-        radioTagCombo = new ComboBox<>(FXCollections.observableArrayList(
-                "All Tags", "lofi", "chill", "jazz", "ambient", "news", "pop", "bangla"));
-        radioTagCombo.getStyleClass().add("dp-combo");
-        radioTagCombo.setValue("All Tags");
-        radioTagCombo.setOnAction(e -> searchRadioAsync());
-
-        Button searchBtn = new Button("Find");
-        searchBtn.getStyleClass().addAll("dp-primary-btn", "type-12");
-        searchBtn.setOnAction(e -> searchRadioAsync());
-
-        HBox filters = new HBox(8, radioSearchField, radioCountryCombo, radioTagCombo, searchBtn);
-        HBox.setHgrow(radioSearchField, Priority.ALWAYS);
-
-        radioStatusLabel = new Label("Radio Browser directory (streamed live, never downloaded)");
-        radioStatusLabel.getStyleClass().addAll("type-12", "text-muted");
-
-        radioListView = new ListView<>();
-        radioListView.setPrefHeight(390);
-        radioListView.setCellFactory(lv -> simpleTrackCell());
-        radioListView.setPlaceholder(new Label("No stations loaded yet. Click Find to browse Radio Browser."));
-        radioListView.setOnMouseClicked(e -> {
-            if (e.getClickCount() == 2) {
-                int idx = radioListView.getSelectionModel().getSelectedIndex();
-                if (idx >= 0) {
-                    engine.playTracks(List.copyOf(radioListView.getItems()), idx);
-                }
-            }
-        });
-
-        Button tuneBtn = new Button("Tune Station");
-        tuneBtn.getStyleClass().addAll("dp-primary-btn", "type-12");
-        tuneBtn.setOnAction(e -> {
-            int idx = radioListView.getSelectionModel().getSelectedIndex();
-            if (idx >= 0) {
-                engine.playTracks(List.copyOf(radioListView.getItems()), idx);
-            }
-        });
-
-        Button queueRadioBtn = new Button("Add to Queue");
-        queueRadioBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
-        queueRadioBtn.setOnAction(e -> {
-            Track t = radioListView.getSelectionModel().getSelectedItem();
-            if (t != null) {
-                engine.addToQueue(t);
-                refreshQueueViews();
-            }
-        });
-
-        MenuButton radioPlaylistBtn = new MenuButton("+ Playlist");
-        radioPlaylistBtn.getStyleClass().addAll("chip-btn", "type-12");
-        radioPlaylistBtn.setOnShowing(e -> populatePlaylistMenu(
-                radioPlaylistBtn,
-                radioListView.getSelectionModel().getSelectedItem()));
-
-        HBox actions = new HBox(8, tuneBtn, queueRadioBtn, radioPlaylistBtn);
-        VBox content = new VBox(10, filters, radioStatusLabel, radioListView, actions);
-        content.setPadding(new Insets(10, 0, 0, 0));
-        return new Tab("Radio", content);
-    }
-
-    private Tab buildJamendoTab() {
-        jamendoSetupCard = buildJamendoSetupCard();
-        jamendoBrowsePane = buildJamendoBrowsePane();
-        StackPane stack = new StackPane(jamendoBrowsePane, jamendoSetupCard);
-        stack.setAlignment(Pos.TOP_LEFT);
-        stack.setPadding(new Insets(10, 0, 0, 0));
-        return new Tab("Jamendo", stack);
-    }
-
-    private VBox buildJamendoSetupCard() {
-        VBox card = new VBox(12);
-        card.getStyleClass().add("glass-card-subtle");
-        card.setMaxWidth(Double.MAX_VALUE);
-
-        Label title = new Label("Jamendo Creative Commons Music (Optional)");
-        title.getStyleClass().addAll("font-serif", "type-20");
-
-        Label intro = new Label(
-                "Local library playback, live Radio Browser, playlists, favorites, M3U import/export, "
-                        + "10-band EQ, and visualizer all work with zero API keys. "
-                        + "Add a free Jamendo Read-Only Client ID only if you want on-demand CC tracks:");
-        intro.getStyleClass().addAll("type-12", "text-muted");
-        intro.setWrapText(true);
-
-        Label steps = new Label(
-                "Where your Jamendo Client ID goes:\n"
-                        + "  1. Create a free non-commercial app at https://devportal.jamendo.com/\n"
-                        + "  2. Paste your Client ID below (or in Settings -> Optional Jamendo Client ID)\n"
-                        + "  3. Stored locally in ~/.daypulse/secrets.json  (\"jamendoClientId\")\n"
-                        + "     or set environment variable DAYPULSE_JAMENDO_CLIENT_ID");
-        steps.getStyleClass().addAll("type-12");
-        steps.setWrapText(true);
-
-        jamendoKeyQuickField = new TextField();
-        jamendoKeyQuickField.setPromptText("Paste Jamendo Client ID (e.g. from devportal.jamendo.com)...");
-        jamendoKeyQuickField.getStyleClass().add("dp-field");
-
-        Label saveFeedback = new Label("");
-        saveFeedback.getStyleClass().addAll("type-12", "text-muted");
-        saveFeedback.setVisible(false);
-        saveFeedback.setManaged(false);
-
-        Button saveKeyBtn = new Button("Save Client ID");
-        saveKeyBtn.getStyleClass().addAll("dp-primary-btn", "type-12");
-        saveKeyBtn.setOnAction(e -> {
-            String key = jamendoKeyQuickField.getText() == null ? "" : jamendoKeyQuickField.getText().trim();
-            if (key.isEmpty()) {
-                saveFeedback.setText("Enter a non-empty Client ID first.");
-                saveFeedback.setVisible(true);
-                saveFeedback.setManaged(true);
-                return;
-            }
-            try {
-                SecretsStore.SecretsData prev = context.getSecretsStore().load();
-                context.getSecretsStore().save(new SecretsStore.SecretsData(key, prev.youtubeApiKey()));
-                saveFeedback.setVisible(false);
-                saveFeedback.setManaged(false);
-                refreshJamendoMode();
-                searchJamendoAsync();
-            } catch (VaultException ex) {
-                saveFeedback.setText("Could not save secrets.json: " + ex.getMessage());
-                saveFeedback.setVisible(true);
-                saveFeedback.setManaged(true);
-            }
-        });
-
-        Button openSettingsBtn = new Button("Open Settings");
-        openSettingsBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
-        openSettingsBtn.setOnAction(e -> context.getEventBus()
-                .publish(new DayPulseEvent.OpenSettingsRequested(context.getClock().instant())));
-
-        Button useRadioBtn = new Button("Use Radio & Local Music Instead");
-        useRadioBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
-        useRadioBtn.setOnAction(e -> {
-            if (browserTabs != null && radioTab != null) {
-                browserTabs.getSelectionModel().select(radioTab);
-            }
-        });
-
-        HBox keyRow = new HBox(8, jamendoKeyQuickField, saveKeyBtn);
-        HBox.setHgrow(jamendoKeyQuickField, Priority.ALWAYS);
-        HBox secondaryRow = new HBox(8, openSettingsBtn, useRadioBtn);
-
-        card.getChildren().addAll(title, intro, steps, keyRow, saveFeedback, secondaryRow);
-        return card;
-    }
-
-    private VBox buildJamendoBrowsePane() {
-        jamendoSearchField = new TextField();
-        jamendoSearchField.setPromptText("Search Creative Commons tracks or artists...");
-        jamendoSearchField.getStyleClass().add("dp-field");
-        jamendoSearchField.setOnAction(e -> searchJamendoAsync());
-
-        jamendoSortCombo = new ComboBox<>(FXCollections.observableArrayList(JamendoSource.JamendoSort.values()));
-        jamendoSortCombo.getStyleClass().add("dp-combo");
-        jamendoSortCombo.setValue(JamendoSource.JamendoSort.POPULAR);
-        jamendoSortCombo.setOnAction(e -> searchJamendoAsync());
-
-        Button searchBtn = new Button("Find");
-        searchBtn.getStyleClass().addAll("dp-primary-btn", "type-12");
-        searchBtn.setOnAction(e -> searchJamendoAsync());
-
-        Button keyBtn = new Button("API Key");
-        keyBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
-        keyBtn.setOnAction(e -> context.getEventBus()
-                .publish(new DayPulseEvent.OpenSettingsRequested(context.getClock().instant())));
-
-        HBox top = new HBox(8, jamendoSearchField, jamendoSortCombo, searchBtn, keyBtn);
-        HBox.setHgrow(jamendoSearchField, Priority.ALWAYS);
-
-        FlowPane moodTagsPane = new FlowPane(6, 6);
-        List<String> moods = List.of("Focus", "Chill", "Energetic", "Rainy day", "Acoustic", "Electronic", "Ambient");
-        jamendoMoodButtons.clear();
-        for (String tag : moods) {
-            Button chipBtn = new Button(tag);
-            chipBtn.getStyleClass().addAll("chip-btn", "type-12");
-            chipBtn.setOnAction(e -> {
-                String lower = tag.toLowerCase(Locale.ROOT);
-                selectedJamendoTag = lower.equals(selectedJamendoTag) ? "" : lower;
-                updateMoodChipStyles();
-                searchJamendoAsync();
+    private Tab buildGenresTab() {
+        FlowPane chips = new FlowPane(6, 6);
+        genreButtons.clear();
+        for (String tag : PRESET_GENRES) {
+            Button btn = new Button(tag);
+            btn.getStyleClass().addAll("chip-btn", "type-12");
+            btn.setOnAction(e -> {
+                selectedGenre = tag;
+                updateGenreChipStyles();
+                loadStationsAsync(buildQuery(tag, "", "", ""), genresListView, "genre '" + tag + "'");
             });
-            jamendoMoodButtons.add(chipBtn);
-            moodTagsPane.getChildren().add(chipBtn);
+            genreButtons.add(btn);
+            chips.getChildren().add(btn);
         }
-        updateMoodChipStyles();
-
-        jamendoStatusLabel = new Label("Creative Commons streaming via Jamendo API v3.0 (never cached to audio disk)");
-        jamendoStatusLabel.getStyleClass().addAll("type-12", "text-muted");
-
-        jamendoListView = new ListView<>();
-        jamendoListView.setPrefHeight(330);
-        jamendoListView.setCellFactory(lv -> jamendoTrackCell());
-        jamendoListView.setPlaceholder(new Label("Pick a mood tag or search above to discover Creative Commons tracks."));
-        jamendoListView.setOnMouseClicked(e -> {
-            if (e.getClickCount() == 2) {
-                int idx = jamendoListView.getSelectionModel().getSelectedIndex();
-                if (idx >= 0) {
-                    engine.playTracks(List.copyOf(jamendoListView.getItems()), idx);
-                }
-            }
-        });
-
-        Button playBtn = new Button("Play Selected");
-        playBtn.getStyleClass().addAll("dp-primary-btn", "type-12");
-        playBtn.setOnAction(e -> {
-            int idx = jamendoListView.getSelectionModel().getSelectedIndex();
-            if (idx >= 0) {
-                engine.playTracks(List.copyOf(jamendoListView.getItems()), idx);
-            }
-        });
-
-        Button nextBtn = new Button("Play Next");
-        nextBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
-        nextBtn.setOnAction(e -> {
-            Track t = jamendoListView.getSelectionModel().getSelectedItem();
-            if (t != null) {
-                engine.playNextInQueue(t);
-                refreshQueueViews();
-            }
-        });
-
-        Button queueBtn = new Button("Add to Queue");
-        queueBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
-        queueBtn.setOnAction(e -> {
-            Track t = jamendoListView.getSelectionModel().getSelectedItem();
-            if (t != null) {
-                engine.addToQueue(t);
-                refreshQueueViews();
-            }
-        });
-
-        MenuButton addPlBtn = new MenuButton("+ Playlist");
-        addPlBtn.getStyleClass().addAll("chip-btn", "type-12");
-        addPlBtn.setOnShowing(e -> populatePlaylistMenu(
-                addPlBtn,
-                jamendoListView.getSelectionModel().getSelectedItem()));
-
-        HBox actions = new HBox(8, playBtn, nextBtn, queueBtn, addPlBtn);
-
-        VBox box = new VBox(10, top, moodTagsPane, jamendoStatusLabel, jamendoListView, actions);
-        box.setVisible(false);
-        box.setManaged(false);
-        return box;
+        updateGenreChipStyles();
+        VBox box = new VBox(8, chips, genresListView);
+        box.setPadding(new Insets(8, 0, 0, 0));
+        VBox.setVgrow(genresListView, Priority.ALWAYS);
+        return new Tab("Genres", box);
     }
 
-    private Tab buildPlaylistsTab() {
-        playlistCombo = new ComboBox<>();
-        playlistCombo.getStyleClass().add("dp-combo");
-        playlistCombo.setPrefWidth(210);
-        playlistCombo.setConverter(new StringConverter<>() {
-            @Override
-            public String toString(Playlist p) {
-                if (p == null) {
-                    return "No playlist";
-                }
-                int count = p.entries() == null ? 0 : p.entries().size();
-                return p.name() + " (" + count + ")";
-            }
+    private Tab buildCountriesTab() {
+        countryFacetCombo = new ComboBox<>(FXCollections.observableArrayList(DEFAULT_COUNTRIES));
+        countryFacetCombo.getStyleClass().add("dp-combo");
+        countryFacetCombo.setAccessibleText("Select country");
+        countryFacetCombo.setValue("United States");
+        countryFacetCombo.setOnAction(e -> refreshActiveDirectoryTab());
+        loadFacetsAsync("/json/countries", 40, DEFAULT_COUNTRIES, countryFacetCombo);
+        VBox box = new VBox(8, countryFacetCombo, countriesListView);
+        box.setPadding(new Insets(8, 0, 0, 0));
+        VBox.setVgrow(countriesListView, Priority.ALWAYS);
+        return new Tab("Countries", box);
+    }
 
-            @Override
-            public Playlist fromString(String s) {
-                return null;
-            }
-        });
-        playlistCombo.setOnAction(e -> loadSelectedPlaylistTracks());
+    private Tab buildLanguagesTab() {
+        languageFacetCombo = new ComboBox<>(FXCollections.observableArrayList(DEFAULT_LANGUAGES));
+        languageFacetCombo.getStyleClass().add("dp-combo");
+        languageFacetCombo.setAccessibleText("Select language");
+        languageFacetCombo.setValue("english");
+        languageFacetCombo.setOnAction(e -> refreshActiveDirectoryTab());
+        loadFacetsAsync("/json/languages", 35, DEFAULT_LANGUAGES, languageFacetCombo);
+        VBox box = new VBox(8, languageFacetCombo, languagesListView);
+        box.setPadding(new Insets(8, 0, 0, 0));
+        VBox.setVgrow(languagesListView, Priority.ALWAYS);
+        return new Tab("Languages", box);
+    }
 
-        playlistNameField = new TextField();
-        playlistNameField.setPromptText("Playlist name...");
-        playlistNameField.getStyleClass().add("dp-field");
+    private Tab buildSearchTab() {
+        searchField = new TextField();
+        searchField.setPromptText("Search station names worldwide (e.g. SomaFM, Dhaka, Jazz)...");
+        searchField.getStyleClass().add("dp-field");
+        searchField.setOnAction(e -> refreshActiveDirectoryTab());
 
-        Button createBtn = new Button("New");
-        createBtn.getStyleClass().addAll("dp-primary-btn", "type-12");
-        createBtn.setOnAction(e -> createPlaylistFromField());
+        Button goBtn = new Button("Search");
+        goBtn.getStyleClass().addAll("dp-primary-btn", "type-12");
+        goBtn.setOnAction(e -> refreshActiveDirectoryTab());
 
-        Button renameBtn = new Button("Rename");
-        renameBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
-        renameBtn.setOnAction(e -> renameSelectedPlaylist());
-
-        Button deleteBtn = new Button("Delete");
-        deleteBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
-        deleteBtn.setOnAction(e -> deleteSelectedPlaylist());
-
-        HBox manageRow = new HBox(8, playlistCombo, playlistNameField, createBtn, renameBtn, deleteBtn);
-        HBox.setHgrow(playlistNameField, Priority.ALWAYS);
-        manageRow.setAlignment(Pos.CENTER_LEFT);
-
-        playlistsStatusLabel = new Label("Create local playlists or import/export standard .m3u files.");
-        playlistsStatusLabel.getStyleClass().addAll("type-12", "text-muted");
-
-        playlistTracksListView = new ListView<>();
-        playlistTracksListView.setPrefHeight(340);
-        playlistTracksListView.setCellFactory(lv -> simpleTrackCell());
-        playlistTracksListView.setPlaceholder(new Label("Playlist is empty. Use '+ Playlist' on Now Playing or any tab."));
-        playlistTracksListView.setOnMouseClicked(e -> {
-            if (e.getClickCount() == 2) {
-                int idx = playlistTracksListView.getSelectionModel().getSelectedIndex();
-                if (idx >= 0) {
-                    engine.playTracks(List.copyOf(playlistTracksListView.getItems()), idx);
-                }
-            }
-        });
-
-        Button playAllBtn = new Button("Play All");
-        playAllBtn.getStyleClass().addAll("dp-primary-btn", "type-12");
-        playAllBtn.setOnAction(e -> {
-            if (!playlistTracksListView.getItems().isEmpty()) {
-                int idx = Math.max(0, playlistTracksListView.getSelectionModel().getSelectedIndex());
-                engine.playTracks(List.copyOf(playlistTracksListView.getItems()), idx);
-            }
-        });
-
-        Button removeTrackBtn = new Button("Remove Track");
-        removeTrackBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
-        removeTrackBtn.setOnAction(e -> removeSelectedTrackFromPlaylist());
-
-        Button importM3uBtn = new Button("Import .m3u");
-        importM3uBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
-        importM3uBtn.setOnAction(e -> importM3uFile());
-
-        Button exportM3uBtn = new Button("Export .m3u");
-        exportM3uBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
-        exportM3uBtn.setOnAction(e -> exportPlaylistToM3u());
-
-        HBox actions = new HBox(8, playAllBtn, removeTrackBtn, importM3uBtn, exportM3uBtn);
-        VBox content = new VBox(10, manageRow, playlistsStatusLabel, playlistTracksListView, actions);
-        content.setPadding(new Insets(10, 0, 0, 0));
-        return new Tab("Playlists", content);
+        HBox row = new HBox(8, searchField, goBtn);
+        HBox.setHgrow(searchField, Priority.ALWAYS);
+        VBox box = new VBox(8, row, searchListView);
+        box.setPadding(new Insets(8, 0, 0, 0));
+        VBox.setVgrow(searchListView, Priority.ALWAYS);
+        return new Tab("Search", box);
     }
 
     private Tab buildFavoritesTab() {
-        favoritesStatusLabel = new Label("Hearted tracks stored locally in ~/.daypulse/favorites.json");
-        favoritesStatusLabel.getStyleClass().addAll("type-12", "text-muted");
+        Button exportBtn = new Button("Export .m3u");
+        exportBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
+        exportBtn.setOnAction(e -> exportFavoritesM3u());
 
-        favoritesListView = new ListView<>();
-        favoritesListView.setPrefHeight(390);
-        favoritesListView.setCellFactory(lv -> simpleTrackCell());
-        favoritesListView.setPlaceholder(new Label("No favorite tracks yet. Click the Heart icon on Now Playing."));
-        favoritesListView.setOnMouseClicked(e -> {
-            if (e.getClickCount() == 2) {
-                int idx = favoritesListView.getSelectionModel().getSelectedIndex();
-                if (idx >= 0) {
-                    engine.playTracks(List.copyOf(favoritesListView.getItems()), idx);
+        Button importBtn = new Button("Import .m3u");
+        importBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
+        importBtn.setOnAction(e -> importFavoritesM3u());
+
+        HBox row = new HBox(8, exportBtn, importBtn);
+        VBox box = new VBox(8, favoritesListView, row);
+        box.setPadding(new Insets(8, 0, 0, 0));
+        VBox.setVgrow(favoritesListView, Priority.ALWAYS);
+        return new Tab("Favorites", box);
+    }
+
+    private Tab buildHistoryTab() {
+        Button clearBtn = new Button("Clear History");
+        clearBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
+        clearBtn.setOnAction(e -> {
+            try {
+                context.getStationVaultStore().clearHistory();
+                refreshFavoritesAndHistory();
+            } catch (VaultException ex) {
+                onStatusMessage(ex.getMessage());
+            }
+        });
+        VBox box = new VBox(8, historyListView, clearBtn);
+        box.setPadding(new Insets(8, 0, 0, 0));
+        VBox.setVgrow(historyListView, Priority.ALWAYS);
+        return new Tab("History (20)", box);
+    }
+
+    private VBox wrapList(ListView<Station> list) {
+        VBox box = new VBox(list);
+        box.setPadding(new Insets(8, 0, 0, 0));
+        VBox.setVgrow(list, Priority.ALWAYS);
+        return box;
+    }
+
+    private ListView<Station> createStationListView(String placeholder) {
+        ListView<Station> lv = new ListView<>();
+        lv.setPrefHeight(390);
+        lv.setPlaceholder(new Label(placeholder));
+        lv.setCellFactory(v -> new StationCell());
+        lv.setOnMouseClicked(e -> {
+            if (e.getClickCount() >= 2) {
+                Station s = lv.getSelectionModel().getSelectedItem();
+                if (s != null && !isOffline()) {
+                    engine.tune(s);
+                } else if (s != null && isOffline()) {
+                    onStatusMessage("Offline mode active — reconnect to tune live radio.");
                 }
             }
         });
+        return lv;
+    }
 
-        Button playFavsBtn = new Button("Play Favorites");
-        playFavsBtn.getStyleClass().addAll("dp-primary-btn", "type-12");
-        playFavsBtn.setOnAction(e -> {
-            if (!favoritesListView.getItems().isEmpty()) {
-                int idx = Math.max(0, favoritesListView.getSelectionModel().getSelectedIndex());
-                engine.playTracks(List.copyOf(favoritesListView.getItems()), idx);
+    private void refreshActiveDirectoryTab() {
+        if (browserTabs == null) {
+            return;
+        }
+        Tab sel = browserTabs.getSelectionModel().getSelectedItem();
+        if (sel == forYouTab) {
+            String tag = latestCityMood != null ? latestCityMood.primaryTag() : "chill";
+            loadStationsAsync(buildQuery(tag, "", "", ""), forYouListView, "For You (" + tag + ")");
+        } else if (sel == bangladeshTab) {
+            loadStationsAsync(buildQuery("", "BD", "", ""), bangladeshListView, "Bangladesh");
+        } else if (sel == genresTab) {
+            loadStationsAsync(buildQuery(selectedGenre, "", "", ""), genresListView, "genre '" + selectedGenre + "'");
+        } else if (sel == countriesTab && countryFacetCombo != null && countryFacetCombo.getValue() != null) {
+            String c = countryFacetCombo.getValue();
+            loadStationsAsync(buildQuery("", c, "", ""), countriesListView, "country '" + c + "'");
+        } else if (sel == languagesTab && languageFacetCombo != null && languageFacetCombo.getValue() != null) {
+            String l = languageFacetCombo.getValue();
+            loadStationsAsync(buildQuery("", "", l, ""), languagesListView, "language '" + l + "'");
+        } else if (sel == searchTab) {
+            String q = searchField != null ? searchField.getText() : "";
+            if (q != null && !q.isBlank()) {
+                loadStationsAsync(buildQuery("", "", "", q), searchListView, "search '" + q.trim() + "'");
             }
-        });
+        } else if (sel == favoritesTab || sel == historyTab) {
+            refreshFavoritesAndHistory();
+        }
+    }
 
-        Button queueFavBtn = new Button("Add to Queue");
-        queueFavBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
-        queueFavBtn.setOnAction(e -> {
-            Track t = favoritesListView.getSelectionModel().getSelectedItem();
-            if (t != null) {
-                engine.addToQueue(t);
-                refreshQueueViews();
-            }
-        });
+    private StationQuery buildQuery(String tag, String country, String language, String text) {
+        StationSort sort = sortCombo != null && sortCombo.getValue() != null ? sortCombo.getValue() : StationSort.VOTES;
+        boolean httpsOnly = httpsOnlyCheck == null || httpsOnlyCheck.isSelected();
+        int minBitrate = 0;
+        if (minBitrateCombo != null && minBitrateCombo.getValue() != null) {
+            String val = minBitrateCombo.getValue();
+            if (val.startsWith("64")) minBitrate = 64;
+            else if (val.startsWith("128")) minBitrate = 128;
+            else if (val.startsWith("192")) minBitrate = 192;
+        }
+        return new StationQuery(text, tag, country, language, sort, httpsOnly, minBitrate, 60);
+    }
 
-        Button unfavBtn = new Button("Remove Favorite");
-        unfavBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
-        unfavBtn.setOnAction(e -> {
-            Track t = favoritesListView.getSelectionModel().getSelectedItem();
-            if (t != null) {
+    private void loadStationsAsync(StationQuery query, ListView<Station> targetList, String label) {
+        if (activeDirectoryTask != null) {
+            activeDirectoryTask.cancel(true);
+        }
+        if (isOffline()) {
+            List<Station> cached = context.getRadioBrowserSource().loadCachedOnly(query);
+            List<Station> fallback = cached.isEmpty() ? context.getCuratedStationSource().fetchStations(query) : cached;
+            targetList.setItems(FXCollections.observableArrayList(fallback));
+            directoryStatusLabel.setText("Offline mode — showing " + fallback.size()
+                    + " cached/curated station(s) (" + label + ").");
+            return;
+        }
+        directoryStatusLabel.setText("Searching Radio Browser (" + label + ")...");
+        Task<List<Station>> task = new Task<>() {
+            private boolean curatedFallbackUsed = false;
+
+            @Override
+            protected List<Station> call() {
                 try {
-                    context.getPlaylistStore().toggleFavorite(t);
-                    refreshFavoritesUi();
-                    syncFavoriteButton();
-                } catch (VaultException ex) {
-                    favoritesStatusLabel.setText("Error: " + ex.getMessage());
+                    List<Station> live = context.getRadioBrowserSource().fetchStations(query);
+                    if (!live.isEmpty()) {
+                        return live;
+                    }
+                } catch (Exception ex) {
+                    LOG.log(Level.INFO, "Radio Browser unavailable for " + label + ", falling back cleanly", ex);
+                }
+                curatedFallbackUsed = true;
+                return context.getCuratedStationSource().fetchStations(query);
+            }
+
+            @Override
+            protected void succeeded() {
+                if (this != activeDirectoryTask) {
+                    return;
+                }
+                List<Station> stations = getValue();
+                targetList.setItems(FXCollections.observableArrayList(stations));
+                if (curatedFallbackUsed) {
+                    String checked = context.getCuratedStationSource().getVerifiedOn();
+                    directoryStatusLabel.setText("Radio Browser unreachable — showing " + stations.size()
+                            + " curated fallback stations (checked " + checked + ").");
+                } else {
+                    directoryStatusLabel.setText("Loaded " + stations.size() + " playable station(s) for " + label
+                            + (query.httpsOnly() ? " · HTTPS only" : ""));
                 }
             }
-        });
-
-        Button exportFavsBtn = new Button("Export .m3u");
-        exportFavsBtn.getStyleClass().addAll("dp-secondary-btn", "type-12");
-        exportFavsBtn.setOnAction(e -> exportTrackListToM3u("DayPulse Favorites", favoritesListView.getItems(), favoritesStatusLabel));
-
-        HBox actions = new HBox(8, playFavsBtn, queueFavBtn, unfavBtn, exportFavsBtn);
-        VBox content = new VBox(10, favoritesStatusLabel, favoritesListView, actions);
-        content.setPadding(new Insets(10, 0, 0, 0));
-        return new Tab("Favorites", content);
-    }
-
-    private void pickAndAddMusicFolder() {
-        if (libraryListView.getScene() == null || libraryListView.getScene().getWindow() == null) {
-            return;
-        }
-        DirectoryChooser chooser = new DirectoryChooser();
-        chooser.setTitle("Choose Local Music Folder");
-        File dir = chooser.showDialog(libraryListView.getScene().getWindow());
-        if (dir == null) {
-            return;
-        }
-        Settings current = context.getSettings();
-        List<String> updatedFolders = new ArrayList<>(current.musicFolders());
-        String abs = dir.getAbsolutePath();
-        if (!updatedFolders.contains(abs)) {
-            updatedFolders.add(abs);
-            Settings next = new Settings(
-                    current.userName(), current.city(), current.temperatureUnit(),
-                    current.timeFormat(), current.themePreference(), current.bedtime(),
-                    current.caffeineHalfLifeHours(), current.textScalePercent(),
-                    current.reduceMotion(), current.alertSoundEnabled(),
-                    List.copyOf(updatedFolders), current.onboardingCompleted());
-            context.updateSettings(next);
-        }
-        scanLocalLibraryAsync();
-    }
-
-    private void scanLocalLibraryAsync() {
-        if (activeLibraryTask != null) {
-            activeLibraryTask.cancel(true);
-        }
-        Task<List<Track>> task = new Task<>() {
-            @Override
-            protected List<Track> call() throws Exception {
-                return context.getLocalLibrarySource().browse("", "", "");
-            }
         };
-        activeLibraryTask = task;
-        task.setOnSucceeded(e -> {
-            if (task == activeLibraryTask) {
-                allLocalTracks = task.getValue();
-                applyLibraryFilter();
-            }
-        });
-        Thread t = new Thread(task, "daypulse-library-scan");
+        activeDirectoryTask = task;
+        Thread t = new Thread(task, "daypulse-radio-browse");
         t.setDaemon(true);
         t.start();
     }
 
-    private void applyLibraryFilter() {
-        if (libraryListView == null) {
-            return;
-        }
-        String q = libraryFilterField != null ? libraryFilterField.getText().trim().toLowerCase(Locale.ROOT) : "";
-        List<Track> filtered = q.isEmpty()
-                ? allLocalTracks
-                : allLocalTracks.stream()
-                .filter(t -> t.getTitle().toLowerCase(Locale.ROOT).contains(q)
-                        || t.getArtist().toLowerCase(Locale.ROOT).contains(q))
-                .toList();
-        libraryListView.setItems(FXCollections.observableArrayList(filtered));
-    }
-
-    private void searchRadioAsync() {
-        if (activeRadioTask != null) {
-            activeRadioTask.cancel(true);
-        }
-        String query = radioSearchField.getText();
-        String countryRaw = radioCountryCombo.getValue();
-        String country = (countryRaw == null || countryRaw.startsWith("All"))
-                ? ""
-                : countryRaw.substring(0, 2);
-        String tagRaw = radioTagCombo.getValue();
-        String tag = (tagRaw == null || tagRaw.startsWith("All")) ? "" : tagRaw;
-
-        radioStatusLabel.setText("Loading playable Radio Browser stations...");
-        Task<List<Track>> task = new Task<>() {
-            @Override
-            protected List<Track> call() throws Exception {
-                return context.getRadioBrowserSource().browse(query, tag, country);
-            }
-        };
-        activeRadioTask = task;
-        task.setOnSucceeded(e -> {
-            if (task == activeRadioTask) {
-                List<Track> stations = task.getValue();
-                radioListView.setItems(FXCollections.observableArrayList(stations));
-                radioStatusLabel.setText("Found " + stations.size() + " playable station(s) via Radio Browser");
-            }
-        });
-        task.setOnFailed(e -> {
-            if (task == activeRadioTask) {
-                Throwable ex = task.getException();
-                LOG.log(Level.INFO, "Radio search failed", ex);
-                radioStatusLabel.setText(ex != null && ex.getMessage() != null
-                        ? ex.getMessage()
-                        : "Radio directory unavailable offline.");
-            }
-        });
-        Thread t = new Thread(task, "daypulse-radio-search");
+    private void loadFacetsAsync(String endpoint, int limit, List<String> defaults, ComboBox<String> combo) {
+        Thread t = new Thread(() -> {
+            List<String> loaded = context.getRadioBrowserSource().fetchTopFacetNames(endpoint, limit, defaults);
+            Platform.runLater(() -> {
+                String current = combo.getValue();
+                combo.setItems(FXCollections.observableArrayList(loaded));
+                if (current != null && loaded.contains(current)) {
+                    combo.setValue(current);
+                } else if (!loaded.isEmpty()) {
+                    combo.setValue(loaded.get(0));
+                }
+            });
+        }, "daypulse-radio-facets");
         t.setDaemon(true);
         t.start();
+    }
+
+    private void handleExternalTuneRequest(DayPulseEvent.MoodSoundtrackRequested event) {
+        if (event.presetSlot() >= 1 && event.presetSlot() <= 6) {
+            context.getStationVaultStore().getPresetSlot(event.presetSlot())
+                    .ifPresentOrElse(engine::tune,
+                            () -> tuneMoodStation(event.mood()));
+            return;
+        }
+        tuneMoodStation(event.mood());
+    }
+
+    private void tuneMoodStation(MoodProfile mood) {
+        if (mood == null) {
+            return;
+        }
+        if (activeMoodTask != null) {
+            activeMoodTask.cancel(true);
+        }
+        onStatusMessage("Tuning top-rated " + mood.displayLabel() + " station...");
+        Task<Void> task = new Task<>() {
+            private Station chosen;
+            private String source = "Radio Browser";
+
+            @Override
+            protected Void call() {
+                StationQuery q = new StationQuery("", mood.primaryTag(), "", "", StationSort.VOTES, true, 0, 20);
+                try {
+                    List<Station> live = context.getRadioBrowserSource().fetchStations(q);
+                    if (!live.isEmpty()) {
+                        chosen = live.get(0);
+                        return null;
+                    }
+                } catch (Exception ignored) {
+                    // Fall back cleanly to curated catalog.
+                }
+                List<Station> curated = context.getCuratedStationSource().fetchStations(
+                        StationQuery.ofMoodTag(mood.primaryTag()));
+                if (!curated.isEmpty()) {
+                    chosen = curated.get(0);
+                    source = "Curated Catalog";
+                }
+                return null;
+            }
+
+            @Override
+            protected void succeeded() {
+                if (this == activeMoodTask && chosen != null) {
+                    engine.tune(chosen);
+                    onStatusMessage("Tuned " + chosen.name() + " (" + mood.displayLabel() + " via " + source + ")");
+                }
+            }
+        };
+        activeMoodTask = task;
+        Thread t = new Thread(task, "daypulse-mood-radio");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void trySimilarStation() {
+        Station ref = lastFailedStation != null ? lastFailedStation : engine.getCurrentStation().orElse(null);
+        String tag = "";
+        String country = "";
+        if (ref != null) {
+            if (!ref.tags().isBlank()) {
+                tag = ref.tags().split(",")[0].trim();
+            } else if (!ref.country().isBlank()) {
+                country = ref.country();
+            }
+        }
+        StationQuery q = new StationQuery("", tag, country, "", StationSort.VOTES, false, 0, 20);
+        String failedKey = ref != null ? ref.canonicalStreamKey() : "";
+
+        Thread t = new Thread(() -> {
+            List<Station> pool = List.of();
+            try {
+                pool = context.getRadioBrowserSource().fetchStations(q);
+            } catch (Exception ignored) {
+                // Fallback below.
+            }
+            if (pool.isEmpty()) {
+                pool = context.getCuratedStationSource().fetchStations(q);
+            }
+            if (pool.isEmpty()) {
+                pool = context.getCuratedStationSource().getAllBundled();
+            }
+            Optional<Station> replacement = pool.stream()
+                    .filter(s -> !s.canonicalStreamKey().equals(failedKey))
+                    .findFirst();
+            Platform.runLater(() -> {
+                if (replacement.isPresent()) {
+                    similarStationBtn.setVisible(false);
+                    similarStationBtn.setManaged(false);
+                    engine.tune(replacement.get());
+                } else {
+                    onStatusMessage("No alternate similar station found right now.");
+                }
+            });
+        }, "daypulse-similar-radio");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void syncPlayerUi(PlayerState state, Station station) {
+        if (stationTitleLabel == null) {
+            return;
+        }
+        if (station == null) {
+            stationTitleLabel.setText("Choose any live radio station");
+            stationMetaLabel.setText("Radio Browser · Bundled Curated Stations");
+            sourceChip.setText("Idle");
+            favBtn.setDisable(true);
+            renderedArtKey = "";
+            resetFallbackArt("DayPulse");
+        } else {
+            stationTitleLabel.setText(station.name());
+            stationMetaLabel.setText(station.subtitle()
+                    + (station.tags().isBlank() ? "" : " · " + truncate(station.tags(), 48)));
+            sourceChip.setText(station.badgeSummary());
+            favBtn.setDisable(false);
+            String key = station.canonicalStreamKey();
+            if (!key.equals(renderedArtKey)) {
+                renderedArtKey = key;
+                updateArtworkForStation(station);
+            }
+        }
+
+        syncFavoriteButton();
+        tuningDial.updateState(station, state,
+                context.getMotionSettings().isReduceMotion(),
+                context.resolveActiveThemeMode());
+        updateLiveBadge(state);
+
+        boolean active = state == PlayerState.PLAYING || state == PlayerState.BUFFERING || state == PlayerState.LOADING;
+        playPauseBtn.setGraphic(active ? Icons.pauseIcon() : Icons.playIcon());
+
+        boolean buffering = state == PlayerState.BUFFERING || state == PlayerState.LOADING;
+        bufferingSpinner.setVisible(buffering);
+        bufferingSpinner.setManaged(buffering);
+
+        boolean hasErr = state == PlayerState.ERROR;
+        retryBtn.setVisible(hasErr);
+        retryBtn.setManaged(hasErr);
+        if (state == PlayerState.PLAYING) {
+            similarStationBtn.setVisible(false);
+            similarStationBtn.setManaged(false);
+            lastFailedStation = null;
+        }
+
+        if (listeningTimerLabel != null) {
+            listeningTimerLabel.setText("Listening " + formatSeconds(engine.getSessionListeningSeconds()));
+        }
+        muteBtn.setGraphic(Icons.volumeIcon(engine.isMuted()));
+    }
+
+    private void syncStreamMetadata(String title) {
+        if (streamSongLabel == null) {
+            return;
+        }
+        boolean show = title != null && !title.isBlank();
+        streamSongLabel.setText(show ? "Now playing metadata: " + title : "");
+        streamSongLabel.setVisible(show);
+        streamSongLabel.setManaged(show);
+    }
+
+    private void updateLiveBadge(PlayerState state) {
+        if (liveBadgePill == null) {
+            return;
+        }
+        liveBadgePill.getStyleClass().removeAll("chip-coral", "chip-amber", "chip-blue");
+        boolean reduce = context.getMotionSettings().isReduceMotion() || !moduleVisible;
+        if (state == PlayerState.PLAYING) {
+            liveBadgePill.getStyleClass().add("chip-coral");
+            liveDot.setFill(Color.web("#FF7A7A"));
+            liveBadgeLabel.setText("LIVE");
+            if (reduce) {
+                livePulse.stop();
+                liveDot.setOpacity(1.0);
+            } else if (livePulse.getStatus() != Animation.Status.RUNNING) {
+                livePulse.play();
+            }
+        } else if (state == PlayerState.BUFFERING || state == PlayerState.LOADING) {
+            liveBadgePill.getStyleClass().add("chip-amber");
+            liveDot.setFill(Color.web("#FFB86B"));
+            liveBadgeLabel.setText("BUFFERING");
+            livePulse.stop();
+            liveDot.setOpacity(1.0);
+        } else if (state == PlayerState.ERROR) {
+            liveBadgePill.getStyleClass().add("chip-coral");
+            liveDot.setFill(Color.web("#FF7A7A"));
+            liveBadgeLabel.setText("OFFLINE");
+            livePulse.stop();
+            liveDot.setOpacity(1.0);
+        } else {
+            liveBadgePill.getStyleClass().add("chip-blue");
+            liveDot.setFill(Color.web("#7CC4FF"));
+            liveBadgeLabel.setText(state == PlayerState.PAUSED ? "PAUSED" : "IDLE");
+            livePulse.stop();
+            liveDot.setOpacity(0.85);
+        }
+    }
+
+    private void updateArtworkForStation(Station station) {
+        resetFallbackArt(station.name());
+        if (station.favicon().isBlank()) {
+            return;
+        }
+        Thread artThread = new Thread(() -> context.getArtworkCache()
+                .loadThumbnail(station.favicon(), 140)
+                .ifPresent(img -> Platform.runLater(() -> {
+                    if (engine.getCurrentStation()
+                            .map(cur -> cur.canonicalStreamKey().equals(station.canonicalStreamKey()))
+                            .orElse(false)) {
+                        artImageView.setImage(img);
+                        artImageView.setVisible(true);
+                        artFallbackIcon.setVisible(false);
+                        activeAccentColor = ArtColorExtractor.extractAccent(img, station.name());
+                    }
+                })), "daypulse-station-logo");
+        artThread.setDaemon(true);
+        artThread.start();
+    }
+
+    private void resetFallbackArt(String seed) {
+        if (artImageView != null) {
+            artImageView.setImage(null);
+            artImageView.setVisible(false);
+            artFallbackIcon.setVisible(true);
+        }
+        activeAccentColor = context.resolveActiveThemeMode() == ThemeMode.DARK
+                ? Color.web("#F472B6")
+                : Color.web("#BE185D");
+        Color[] pair = ArtColorExtractor.gradientPair(seed);
+        artCard.setStyle("-fx-background-radius: 20px; -fx-background-color: linear-gradient(to bottom right, "
+                + ArtColorExtractor.toCssRgba(pair[0], 0.92) + ", "
+                + ArtColorExtractor.toCssRgba(pair[1], 0.92) + ");");
+    }
+
+    private void toggleFavoriteCurrent() {
+        Station current = engine.getCurrentStation().orElse(null);
+        if (current != null) {
+            toggleFavoriteStation(current);
+        }
+    }
+
+    private void toggleFavoriteStation(Station station) {
+        try {
+            boolean added = context.getStationVaultStore().toggleFavorite(station);
+            syncFavoriteButton();
+            refreshPresetsBar();
+            refreshFavoritesAndHistory();
+            onStatusMessage(added
+                    ? "Saved '" + station.name() + "' to Favorites & Quick Presets"
+                    : "Removed '" + station.name() + "' from Favorites");
+        } catch (VaultException ex) {
+            onStatusMessage(ex.getMessage());
+        }
+    }
+
+    private void syncFavoriteButton() {
+        if (favBtn == null) {
+            return;
+        }
+        boolean isFav = engine.getCurrentStation()
+                .map(s -> context.getStationVaultStore().isFavorite(s))
+                .orElse(false);
+        favBtn.setGraphic(Icons.heartIcon(isFav));
+    }
+
+    private void refreshFavoritesAndHistory() {
+        if (favoritesListView != null) {
+            favoritesListView.setItems(FXCollections.observableArrayList(
+                    context.getStationVaultStore().getFavorites()));
+        }
+        if (historyListView != null) {
+            historyListView.setItems(FXCollections.observableArrayList(
+                    context.getStationVaultStore().getHistory()));
+        }
+    }
+
+    private void refreshAllLocalStationLists() {
+        refreshPresetsBar();
+        if (favoritesListView != null) favoritesListView.refresh();
+        if (historyListView != null) historyListView.refresh();
+        if (forYouListView != null) forYouListView.refresh();
+        if (bangladeshListView != null) bangladeshListView.refresh();
+    }
+
+    private void exportFavoritesM3u() {
+        if (rootPane == null || rootPane.getScene() == null || rootPane.getScene().getWindow() == null) {
+            return;
+        }
+        FileChooser fc = new FileChooser();
+        fc.setTitle("Export Favorite Radio Stations (.m3u)");
+        fc.setInitialFileName("daypulse-favorites.m3u");
+        fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("M3U Playlists", "*.m3u", "*.m3u8"));
+        File out = fc.showSaveDialog(rootPane.getScene().getWindow());
+        if (out != null) {
+            try {
+                M3uCodec.write(out.toPath(), "DayPulse Favorite Radio Stations",
+                        context.getStationVaultStore().getFavorites());
+                onStatusMessage("Exported favorites to " + out.getName());
+            } catch (VaultException ex) {
+                onStatusMessage(ex.getMessage());
+            }
+        }
+    }
+
+    private void importFavoritesM3u() {
+        if (rootPane == null || rootPane.getScene() == null || rootPane.getScene().getWindow() == null) {
+            return;
+        }
+        FileChooser fc = new FileChooser();
+        fc.setTitle("Import Favorite Radio Stations (.m3u)");
+        fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("M3U Files", "*.m3u", "*.m3u8"));
+        File in = fc.showOpenDialog(rootPane.getScene().getWindow());
+        if (in != null) {
+            try {
+                List<Station> imported = M3uCodec.read(in.toPath());
+                int added = context.getStationVaultStore().importFavorites(imported);
+                refreshFavoritesAndHistory();
+                refreshPresetsBar();
+                onStatusMessage("Imported " + added + " new station(s) into Favorites");
+            } catch (VaultException ex) {
+                onStatusMessage(ex.getMessage());
+            }
+        }
+    }
+
+    private void attachPresetKeyboardHandler(StackPane node) {
+        node.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+            if (!moduleVisible || event.isControlDown() || event.isMetaDown() || event.isAltDown()) {
+                return;
+            }
+            if (node.getScene() != null && node.getScene().getFocusOwner() instanceof TextInputControl) {
+                return;
+            }
+            int slot = switch (event.getCode()) {
+                case DIGIT1, NUMPAD1 -> 1;
+                case DIGIT2, NUMPAD2 -> 2;
+                case DIGIT3, NUMPAD3 -> 3;
+                case DIGIT4, NUMPAD4 -> 4;
+                case DIGIT5, NUMPAD5 -> 5;
+                case DIGIT6, NUMPAD6 -> 6;
+                default -> 0;
+            };
+            if (slot > 0 && !isOffline()) {
+                context.getStationVaultStore().getPresetSlot(slot).ifPresent(engine::tune);
+                event.consume();
+            }
+        });
+    }
+
+    private void refreshCityMoodBadge() {
+        if (cityMoodBtn == null) {
+            return;
+        }
+        Settings settings = context.getSettings();
+        WeatherSnapshot snap = context.getLatestWeatherSnapshot();
+        var cityNow = TimeUtil.nowInZone(context.getClock(), settings.city().zoneId()).toLocalTime();
+        SkyState sky = SkyState.compute(snap, cityNow, context.getDemoOverrides());
+        WeatherCondition cond = switch (context.getDemoOverrides().weatherCondition()) {
+            case CLEAR -> WeatherCondition.CLEAR;
+            case CLOUDY -> WeatherCondition.OVERCAST;
+            case RAIN -> WeatherCondition.RAIN;
+            case HEAVY_RAIN -> WeatherCondition.HEAVY_RAIN;
+            case STORM -> WeatherCondition.THUNDERSTORM;
+            case LIVE -> snap != null ? snap.currentCondition() : WeatherCondition.CLEAR;
+        };
+        latestCityMood = context.getMoodMapper().mapMood(cond, sky.phase());
+        cityMoodBtn.setText(settings.city().name() + ": " + latestCityMood.displayLabel());
     }
 
     private void setupVisualizerLoop() {
@@ -1288,6 +1308,21 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         };
     }
 
+    private void syncVisualizerLoopState() {
+        if (visualizerTimer == null) {
+            return;
+        }
+        if (moduleVisible && !context.getMotionSettings().isReduceMotion()) {
+            lastVisNanos = 0L;
+            visualizerTimer.start();
+        } else {
+            visualizerTimer.stop();
+            if (moduleVisible) {
+                drawVisualizerFrame();
+            }
+        }
+    }
+
     private void drawVisualizerFrame() {
         double w = visualizerCanvas.getWidth();
         double h = visualizerCanvas.getHeight();
@@ -1300,166 +1335,13 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
         Visualizer vis = visualizers.get(activeVisualizerIndex);
         boolean playing = engine.getState() == PlayerState.PLAYING;
         ThemeMode theme = context.resolveActiveThemeMode();
-        Color accent = activeAccentColor != null
-                ? activeAccentColor
-                : (theme == ThemeMode.DARK ? Color.web("#F472B6") : Color.web("#BE185D"));
         vis.render(gc, w, h, latestSpectrum, playing, visualizerClockSec,
-                context.getMotionSettings().isReduceMotion(), theme, accent);
+                context.getMotionSettings().isReduceMotion(), theme, activeAccentColor);
     }
 
-    private void syncPlayerUi(PlayerState state, Track track) {
-        if (trackTitleLabel == null) {
-            return;
-        }
-        if (track == null) {
-            trackTitleLabel.setText("Select a track or live radio station");
-            trackArtistLabel.setText("Local Library · Radio Browser · Jamendo CC");
-            sourceChip.setText("Idle");
-            licenseChip.setText("No stream active");
-            seekSlider.setDisable(true);
-            favBtn.setDisable(true);
-            addToPlaylistMenuBtn.setDisable(true);
-            renderedArtTrackId = "";
-            if (artImageView != null) {
-                artImageView.setImage(null);
-                artImageView.setVisible(false);
-                artFallbackIcon.setVisible(true);
-            }
-            activeAccentColor = context.resolveActiveThemeMode() == ThemeMode.DARK
-                    ? Color.web("#F472B6")
-                    : Color.web("#BE185D");
-            artCard.setStyle("-fx-background-radius: 20px; -fx-background-color: linear-gradient(to bottom right, #F472B6, #A78BFA);");
-        } else {
-            trackTitleLabel.setText(track.getTitle());
-            trackArtistLabel.setText(track.getArtist()
-                    + (track.getAlbum().isBlank() ? "" : "  ·  " + track.getAlbum()));
-            sourceChip.setText(track.getSourceLabel() + " · " + state.getLabel());
-            licenseChip.setText(track.getLicenseLabel().isBlank() ? track.getSourceLabel() : track.getLicenseLabel());
-            seekSlider.setDisable(!track.isSeekable());
-            favBtn.setDisable(false);
-            addToPlaylistMenuBtn.setDisable(false);
-            if (!track.getId().equals(renderedArtTrackId)) {
-                renderedArtTrackId = track.getId();
-                updateArtworkForTrack(track);
-            }
-        }
-        syncFavoriteButton();
-
-        boolean active = state == PlayerState.PLAYING || state == PlayerState.BUFFERING || state == PlayerState.LOADING;
-        playPauseBtn.setGraphic(active ? Icons.pauseIcon() : Icons.playIcon());
-
-        boolean buffering = state == PlayerState.BUFFERING || state == PlayerState.LOADING;
-        bufferingSpinner.setVisible(buffering);
-        bufferingSpinner.setManaged(buffering);
-
-        boolean hasErr = state == PlayerState.ERROR;
-        retryBtn.setVisible(hasErr);
-        retryBtn.setManaged(hasErr);
-
-        muteBtn.setGraphic(Icons.volumeIcon(engine.isMuted()));
-        shuffleBtn.setSelected(engine.getQueue().isShuffle());
-        repeatBtn.setText(engine.getQueue().getRepeatMode().getLabel());
-    }
-
-    /**
-     * Switches to the best available source (Jamendo CC if Client ID configured -> Radio Browser -> Local Library)
-     * and plays music matching the supplied weather mood.
-     */
-    public void playMood(MoodProfile mood) {
-        if (mood == null) {
-            return;
-        }
-        if (activeMoodTask != null) {
-            activeMoodTask.cancel(true);
-        }
-        String tag = mood.primaryTag();
-        onStatusMessage("Finding " + mood.displayLabel() + " soundtrack (" + tag + ")...");
-
-        Task<Void> task = new Task<>() {
-            private List<Track> chosenTracks = List.of();
-            private String sourceLabel = "";
-            private Tab targetTab = null;
-
-            @Override
-            protected Void call() {
-                if (context.getJamendoSource().hasClientId()) {
-                    try {
-                        List<Track> jamendo = context.getJamendoSource().search("", tag, JamendoSource.JamendoSort.POPULAR);
-                        if (!jamendo.isEmpty()) {
-                            chosenTracks = jamendo;
-                            sourceLabel = "Jamendo CC (" + tag + ")";
-                            targetTab = jamendoTab;
-                            return null;
-                        }
-                    } catch (Exception ex) {
-                        LOG.log(Level.FINE, "Jamendo mood fallback triggered: " + ex.getMessage(), ex);
-                    }
-                }
-                try {
-                    List<Track> radio = context.getRadioBrowserSource().browse("", tag, "");
-                    if (!radio.isEmpty()) {
-                        chosenTracks = radio;
-                        sourceLabel = "Radio Browser (" + tag + ")";
-                        targetTab = radioTab;
-                        return null;
-                    }
-                } catch (Exception ex) {
-                    LOG.log(Level.FINE, "Radio mood fallback triggered: " + ex.getMessage(), ex);
-                }
-                try {
-                    List<Track> local = context.getLocalLibrarySource().browse("", "", "");
-                    if (!local.isEmpty()) {
-                        chosenTracks = local;
-                        sourceLabel = "Local Library";
-                        targetTab = libraryTab;
-                    }
-                } catch (Exception ex) {
-                    LOG.log(Level.FINE, "Local mood fallback failed: " + ex.getMessage(), ex);
-                }
-                return null;
-            }
-
-            @Override
-            protected void succeeded() {
-                if (this != activeMoodTask) {
-                    return;
-                }
-                if (chosenTracks.isEmpty()) {
-                    onStatusMessage("No tracks found for " + mood.displayLabel()
-                            + " offline — choose a local music folder or connect to Radio Browser.");
-                    return;
-                }
-                if (browserTabs != null && targetTab != null) {
-                    browserTabs.getSelectionModel().select(targetTab);
-                }
-                engine.playTracks(chosenTracks, 0);
-                onStatusMessage("Playing " + mood.displayLabel() + " via " + sourceLabel);
-            }
-        };
-        activeMoodTask = task;
-        Thread t = new Thread(task, "daypulse-mood-play");
-        t.setDaemon(true);
-        t.start();
-    }
-
-    private void refreshJamendoMode() {
-        if (jamendoSetupCard == null || jamendoBrowsePane == null) {
-            return;
-        }
-        boolean configured = context.getJamendoSource().hasClientId();
-        jamendoSetupCard.setVisible(!configured);
-        jamendoSetupCard.setManaged(!configured);
-        jamendoBrowsePane.setVisible(configured);
-        jamendoBrowsePane.setManaged(configured);
-        if (configured && jamendoListView != null && jamendoListView.getItems().isEmpty()) {
-            searchJamendoAsync();
-        }
-    }
-
-    private void updateMoodChipStyles() {
-        for (Button btn : jamendoMoodButtons) {
-            String tag = btn.getText().toLowerCase(Locale.ROOT);
-            boolean active = tag.equals(selectedJamendoTag);
+    private void updateGenreChipStyles() {
+        for (Button btn : genreButtons) {
+            boolean active = btn.getText().equalsIgnoreCase(selectedGenre);
             btn.getStyleClass().remove("chip-rose");
             if (active) {
                 btn.getStyleClass().add("chip-rose");
@@ -1467,371 +1349,6 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
             } else {
                 btn.setStyle("");
             }
-        }
-    }
-
-    private void searchJamendoAsync() {
-        if (!context.getJamendoSource().hasClientId()) {
-            refreshJamendoMode();
-            return;
-        }
-        if (activeJamendoTask != null) {
-            activeJamendoTask.cancel(true);
-        }
-        String query = jamendoSearchField != null ? jamendoSearchField.getText() : "";
-        JamendoSource.JamendoSort sort = jamendoSortCombo != null && jamendoSortCombo.getValue() != null
-                ? jamendoSortCombo.getValue()
-                : JamendoSource.JamendoSort.POPULAR;
-        jamendoStatusLabel.setText("Searching Jamendo Creative Commons tracks...");
-        Task<List<Track>> task = new Task<>() {
-            @Override
-            protected List<Track> call() throws Exception {
-                return context.getJamendoSource().search(query, selectedJamendoTag, sort);
-            }
-        };
-        activeJamendoTask = task;
-        task.setOnSucceeded(e -> {
-            if (task == activeJamendoTask) {
-                List<Track> tracks = task.getValue();
-                jamendoListView.setItems(FXCollections.observableArrayList(tracks));
-                jamendoStatusLabel.setText("Loaded " + tracks.size() + " CC tracks from Jamendo (" + sort.getDisplayLabel() + ")");
-            }
-        });
-        task.setOnFailed(e -> {
-            if (task == activeJamendoTask) {
-                Throwable ex = task.getException();
-                if (ex instanceof MissingClientIdException) {
-                    refreshJamendoMode();
-                    return;
-                }
-                jamendoStatusLabel.setText(ex != null && ex.getMessage() != null
-                        ? ex.getMessage()
-                        : "Jamendo unavailable right now.");
-            }
-        });
-        Thread t = new Thread(task, "daypulse-jamendo-search");
-        t.setDaemon(true);
-        t.start();
-    }
-
-    private void updateArtworkForTrack(Track track) {
-        Object embedded = engine.getEmbeddedArtwork();
-        if (embedded instanceof Image img) {
-            applyLoadedArtwork(track, img);
-            return;
-        }
-        applyFallbackArtworkVisuals(track);
-        String artUri = track.getArtworkUri();
-        if (artUri == null || artUri.isBlank()) {
-            return;
-        }
-        Thread artThread = new Thread(() -> context.getArtworkCache().loadThumbnail(artUri, 260)
-                .ifPresent(img -> Platform.runLater(() -> {
-                    if (track.getId().equals(renderedArtTrackId)) {
-                        applyLoadedArtwork(track, img);
-                    }
-                })), "daypulse-artwork-fetch");
-        artThread.setDaemon(true);
-        artThread.start();
-    }
-
-    private void applyLoadedArtwork(Track track, Image img) {
-        if (img == null || img.isError()) {
-            applyFallbackArtworkVisuals(track);
-            return;
-        }
-        artImageView.setImage(img);
-        artImageView.setVisible(true);
-        artFallbackIcon.setVisible(false);
-        Color accent = ArtColorExtractor.extractAccent(img, track.getTitle());
-        this.activeAccentColor = accent;
-        String glow = ArtColorExtractor.toCssRgba(accent, 0.48);
-        String tint = ArtColorExtractor.toCssRgba(accent, 0.25);
-        artCard.setStyle("-fx-background-radius: 20px; -fx-background-color: " + tint
-                + "; -fx-effect: dropshadow(gaussian, " + glow + ", 26, 0.2, 0, 6);");
-    }
-
-    private void applyFallbackArtworkVisuals(Track track) {
-        if (artImageView != null) {
-            artImageView.setImage(null);
-            artImageView.setVisible(false);
-            artFallbackIcon.setVisible(true);
-        }
-        Color[] pair = ArtColorExtractor.gradientPair(track.getTitle());
-        this.activeAccentColor = pair[0];
-        String c1 = ArtColorExtractor.toCssRgba(pair[0], 0.92);
-        String c2 = ArtColorExtractor.toCssRgba(pair[1], 0.88);
-        String glow = ArtColorExtractor.toCssRgba(pair[0], 0.36);
-        artCard.setStyle("-fx-background-radius: 20px; -fx-background-color: linear-gradient(to bottom right, "
-                + c1 + ", " + c2 + "); -fx-effect: dropshadow(gaussian, " + glow + ", 20, 0.15, 0, 5);");
-    }
-
-    private void toggleFavoriteCurrentTrack() {
-        Optional<Track> cur = engine.getCurrentTrack();
-        if (cur.isEmpty()) {
-            return;
-        }
-        try {
-            boolean nowFav = context.getPlaylistStore().toggleFavorite(cur.get());
-            syncFavoriteButton();
-            refreshFavoritesUi();
-            onStatusMessage(nowFav ? "Added to Favorites" : "Removed from Favorites");
-        } catch (VaultException ex) {
-            onStatusMessage("Could not update Favorites: " + ex.getMessage());
-        }
-    }
-
-    private void syncFavoriteButton() {
-        if (favBtn == null) {
-            return;
-        }
-        boolean isFav = engine.getCurrentTrack()
-                .map(t -> context.getPlaylistStore().isFavorite(t))
-                .orElse(false);
-        favBtn.setGraphic(Icons.heartIcon(isFav));
-    }
-
-    private void populatePlaylistMenu(MenuButton menu, Track track) {
-        menu.getItems().clear();
-        if (track == null) {
-            MenuItem none = new MenuItem("Select or load a track first");
-            none.setDisable(true);
-            menu.getItems().add(none);
-            return;
-        }
-        for (Playlist playlist : context.getPlaylistStore().listPlaylists()) {
-            MenuItem item = new MenuItem(playlist.name());
-            item.setOnAction(e -> {
-                try {
-                    context.getPlaylistStore().addTrack(playlist.id(), track);
-                    refreshPlaylistsUi(playlist.id());
-                    onStatusMessage("Added '" + track.getTitle() + "' to " + playlist.name());
-                } catch (VaultException ex) {
-                    onStatusMessage("Could not add to playlist: " + ex.getMessage());
-                }
-            });
-            menu.getItems().add(item);
-        }
-        MenuItem createNew = new MenuItem("+ Create New Playlist...");
-        createNew.setOnAction(e -> promptAndCreatePlaylistWithTrack(track));
-        menu.getItems().add(createNew);
-    }
-
-    private void promptAndCreatePlaylistWithTrack(Track track) {
-        TextInputDialog dialog = new TextInputDialog("My Mix");
-        dialog.setTitle("New Playlist");
-        dialog.setHeaderText("Create a playlist for '" + track.getTitle() + "'");
-        dialog.setContentText("Playlist name:");
-        dialog.showAndWait().ifPresent(name -> {
-            if (!name.isBlank()) {
-                try {
-                    Playlist created = context.getPlaylistStore().createPlaylistWithTracks(name, List.of(track));
-                    refreshPlaylistsUi(created.id());
-                    onStatusMessage("Created playlist '" + created.name() + "'");
-                } catch (VaultException ex) {
-                    onStatusMessage("Could not create playlist: " + ex.getMessage());
-                }
-            }
-        });
-    }
-
-    private void refreshPlaylistsUi(String selectId) {
-        if (playlistCombo == null) {
-            return;
-        }
-        String targetId = selectId;
-        if (targetId == null && playlistCombo.getValue() != null) {
-            targetId = playlistCombo.getValue().id();
-        }
-        List<Playlist> all = context.getPlaylistStore().listPlaylists();
-        playlistCombo.setItems(FXCollections.observableArrayList(all));
-        Playlist match = null;
-        if (targetId != null) {
-            for (Playlist p : all) {
-                if (p.id().equals(targetId)) {
-                    match = p;
-                    break;
-                }
-            }
-        }
-        if (match == null && !all.isEmpty()) {
-            match = all.get(0);
-        }
-        playlistCombo.setValue(match);
-        loadSelectedPlaylistTracks();
-    }
-
-    private void loadSelectedPlaylistTracks() {
-        if (playlistCombo == null || playlistTracksListView == null) {
-            return;
-        }
-        Playlist sel = playlistCombo.getValue();
-        if (sel == null) {
-            playlistTracksListView.setItems(FXCollections.observableArrayList());
-            return;
-        }
-        playlistTracksListView.setItems(FXCollections.observableArrayList(sel.toTracks()));
-    }
-
-    private void createPlaylistFromField() {
-        String name = playlistNameField.getText();
-        try {
-            Playlist created = context.getPlaylistStore().createPlaylist(name);
-            playlistNameField.clear();
-            refreshPlaylistsUi(created.id());
-            playlistsStatusLabel.setText("Created playlist '" + created.name() + "'");
-        } catch (VaultException ex) {
-            playlistsStatusLabel.setText("Failed creating playlist: " + ex.getMessage());
-        }
-    }
-
-    private void renameSelectedPlaylist() {
-        Playlist sel = playlistCombo.getValue();
-        String nextName = playlistNameField.getText();
-        if (sel == null || nextName == null || nextName.isBlank()) {
-            playlistsStatusLabel.setText("Select a playlist and type a new name first.");
-            return;
-        }
-        try {
-            Playlist updated = context.getPlaylistStore().renamePlaylist(sel.id(), nextName);
-            playlistNameField.clear();
-            refreshPlaylistsUi(updated.id());
-            playlistsStatusLabel.setText("Renamed playlist to '" + updated.name() + "'");
-        } catch (VaultException ex) {
-            playlistsStatusLabel.setText("Rename failed: " + ex.getMessage());
-        }
-    }
-
-    private void deleteSelectedPlaylist() {
-        Playlist sel = playlistCombo.getValue();
-        if (sel == null) {
-            return;
-        }
-        try {
-            context.getPlaylistStore().deletePlaylist(sel.id());
-            refreshPlaylistsUi(null);
-            playlistsStatusLabel.setText("Deleted playlist '" + sel.name() + "'");
-        } catch (VaultException ex) {
-            playlistsStatusLabel.setText("Delete failed: " + ex.getMessage());
-        }
-    }
-
-    private void removeSelectedTrackFromPlaylist() {
-        Playlist sel = playlistCombo.getValue();
-        int idx = playlistTracksListView.getSelectionModel().getSelectedIndex();
-        if (sel == null || idx < 0) {
-            return;
-        }
-        try {
-            context.getPlaylistStore().removeTrackAt(sel.id(), idx);
-            refreshPlaylistsUi(sel.id());
-        } catch (VaultException ex) {
-            playlistsStatusLabel.setText("Could not remove track: " + ex.getMessage());
-        }
-    }
-
-    private void importM3uFile() {
-        if (playlistTracksListView.getScene() == null || playlistTracksListView.getScene().getWindow() == null) {
-            return;
-        }
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle("Import M3U Playlist");
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("M3U Playlists", "*.m3u", "*.m3u8"));
-        File file = chooser.showOpenDialog(playlistTracksListView.getScene().getWindow());
-        if (file == null) {
-            return;
-        }
-        try {
-            List<Track> imported = M3uCodec.read(file.toPath());
-            String baseName = file.getName().replaceFirst("\\.[^.]+$", "");
-            Playlist created = context.getPlaylistStore().createPlaylistWithTracks(baseName, imported);
-            refreshPlaylistsUi(created.id());
-            playlistsStatusLabel.setText("Imported " + imported.size() + " track(s) from " + file.getName());
-        } catch (VaultException ex) {
-            playlistsStatusLabel.setText("Import failed: " + ex.getMessage());
-        }
-    }
-
-    private void exportPlaylistToM3u() {
-        Playlist sel = playlistCombo.getValue();
-        if (sel == null) {
-            playlistsStatusLabel.setText("Select a playlist to export.");
-            return;
-        }
-        exportTrackListToM3u(sel.name(), sel.toTracks(), playlistsStatusLabel);
-    }
-
-    private void exportTrackListToM3u(String title, List<Track> tracks, Label targetStatusLabel) {
-        if (playlistTracksListView.getScene() == null || playlistTracksListView.getScene().getWindow() == null) {
-            return;
-        }
-        FileChooser chooser = new FileChooser();
-        chooser.setTitle("Export M3U Playlist");
-        chooser.setInitialFileName(title.replaceAll("[^a-zA-Z0-9._-]+", "_") + ".m3u");
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("M3U Playlist", "*.m3u"));
-        File file = chooser.showSaveDialog(playlistTracksListView.getScene().getWindow());
-        if (file == null) {
-            return;
-        }
-        try {
-            M3uCodec.write(file.toPath(), title, tracks);
-            targetStatusLabel.setText("Exported " + tracks.size() + " track(s) to " + file.getName());
-        } catch (VaultException ex) {
-            targetStatusLabel.setText("Export failed: " + ex.getMessage());
-        }
-    }
-
-    private void refreshFavoritesUi() {
-        if (favoritesListView != null) {
-            favoritesListView.setItems(FXCollections.observableArrayList(context.getPlaylistStore().getFavorites()));
-        }
-    }
-
-    private static ListCell<Track> jamendoTrackCell() {
-        return new ListCell<>() {
-            @Override
-            protected void updateItem(Track item, boolean empty) {
-                super.updateItem(item, empty);
-                if (empty || item == null) {
-                    setText(null);
-                } else {
-                    String dur = item.getDurationMillis() > 0 ? " · " + formatDuration(item.getDurationMillis()) : "";
-                    String lic = item.getLicenseLabel().isBlank() ? "" : " · " + item.getLicenseLabel();
-                    setText(item.getTitle() + "  —  " + item.getArtist() + lic + dur);
-                }
-            }
-        };
-    }
-
-    private void syncProgressUi(long posMs, long durMs) {
-        if (seekSlider == null) {
-            return;
-        }
-        Optional<Track> cur = engine.getCurrentTrack();
-        if (cur.isPresent() && cur.get().isLiveStream()) {
-            elapsedLabel.setText("LIVE");
-            durationLabel.setText(cur.get() instanceof RadioStationTrack rt ? rt.getCodec() : "STREAM");
-            if (!userSeeking) {
-                seekSlider.setValue(0);
-            }
-            return;
-        }
-        elapsedLabel.setText(formatDuration(posMs));
-        durationLabel.setText(durMs > 0 ? formatDuration(durMs) : "--:--");
-        if (!userSeeking && durMs > 0) {
-            seekSlider.setValue(Math.max(0.0, Math.min(100.0, (posMs * 100.0) / durMs)));
-        }
-    }
-
-    private void refreshQueueViews() {
-        if (queueListView != null) {
-            queueListView.setItems(FXCollections.observableArrayList(engine.getQueue().getItems()));
-            if (engine.getQueue().getCurrentIndex() >= 0) {
-                queueListView.getSelectionModel().select(engine.getQueue().getCurrentIndex());
-            }
-        }
-        if (historyListView != null) {
-            historyListView.setItems(FXCollections.observableArrayList(engine.getQueue().getHistory()));
         }
     }
 
@@ -1849,105 +1366,143 @@ public class SoundPulseModule extends DayPulseModule implements PlayerEngine.Obs
 
     private void applySleepSelection() {
         String val = sleepCombo.getValue();
-        if (val == null || val.endsWith("Off")) {
-            engine.startSleepTimer(0);
-        } else if (val.contains("15m")) {
-            engine.startSleepTimer(15);
-        } else if (val.contains("30m")) {
-            engine.startSleepTimer(30);
-        } else if (val.contains("45m")) {
-            engine.startSleepTimer(45);
-        } else if (val.contains("60m")) {
-            engine.startSleepTimer(60);
-        }
+        if (val == null || val.endsWith("Off")) engine.startSleepTimer(0);
+        else if (val.contains("15m")) engine.startSleepTimer(15);
+        else if (val.contains("30m")) engine.startSleepTimer(30);
+        else if (val.contains("45m")) engine.startSleepTimer(45);
+        else if (val.contains("60m")) engine.startSleepTimer(60);
     }
 
     private void cancelBackgroundTasks() {
-        if (activeLibraryTask != null) {
-            activeLibraryTask.cancel(true);
-        }
-        if (activeRadioTask != null) {
-            activeRadioTask.cancel(true);
-        }
-        if (activeJamendoTask != null) {
-            activeJamendoTask.cancel(true);
+        if (activeDirectoryTask != null) {
+            activeDirectoryTask.cancel(true);
         }
         if (activeMoodTask != null) {
             activeMoodTask.cancel(true);
         }
     }
 
-    private static String formatDuration(long ms) {
-        if (ms <= 0) {
-            return "0:00";
-        }
-        long totalSec = ms / 1000L;
-        long mins = totalSec / 60L;
-        long secs = totalSec % 60L;
-        return String.format("%d:%02d", mins, secs);
+    private boolean isOffline() {
+        return context.getHttpGateway().isSimulatedOffline();
     }
 
-    private static ListCell<Track> simpleTrackCell() {
-        return new ListCell<>() {
-            @Override
-            protected void updateItem(Track item, boolean empty) {
-                super.updateItem(item, empty);
-                if (empty || item == null) {
-                    setText(null);
-                } else {
-                    setText(item.getTitle() + "  —  " + item.getArtist() + "  [" + item.getSourceLabel() + "]");
-                }
-            }
-        };
+    private static String formatSeconds(long totalSecs) {
+        long s = Math.max(0L, totalSecs);
+        long mins = s / 60L;
+        long rem = s % 60L;
+        return mins + ":" + (rem < 10 ? "0" : "") + rem;
     }
 
-    private final class QueueCell extends ListCell<Track> {
-        QueueCell() {
-            setOnDragDetected(event -> {
-                if (getItem() == null) {
-                    return;
+    private static String truncate(String s, int max) {
+        if (s == null) return "";
+        return s.length() <= max ? s : s.substring(0, Math.max(1, max - 1)) + "…";
+    }
+
+    private final class StationCell extends ListCell<Station> {
+        private final HBox row = new HBox(10);
+        private final StackPane badge = new StackPane();
+        private final ImageView logo = new ImageView();
+        private final Label initialLbl = new Label();
+        private final Label nameLbl = new Label();
+        private final Label metaLbl = new Label();
+        private final Label tagsLbl = new Label();
+        private final Button heartBtn = new Button();
+        private String boundFavicon = "";
+
+        StationCell() {
+            row.setAlignment(Pos.CENTER_LEFT);
+            row.setPadding(new Insets(4, 4, 4, 4));
+
+            badge.setMinSize(38, 38);
+            badge.setMaxSize(38, 38);
+            logo.setFitWidth(38);
+            logo.setFitHeight(38);
+            logo.setPreserveRatio(false);
+            Rectangle clip = new Rectangle(38, 38);
+            clip.setArcWidth(10);
+            clip.setArcHeight(10);
+            logo.setClip(clip);
+            initialLbl.getStyleClass().addAll("type-14");
+            initialLbl.setStyle("-fx-font-weight: bold; -fx-text-fill: white;");
+            badge.getChildren().addAll(initialLbl, logo);
+
+            nameLbl.getStyleClass().add("type-14");
+            nameLbl.setStyle("-fx-font-weight: bold;");
+            metaLbl.getStyleClass().addAll("type-12", "text-muted");
+            tagsLbl.getStyleClass().addAll("type-12", "text-subtle");
+
+            VBox info = new VBox(2, nameLbl, metaLbl, tagsLbl);
+            HBox.setHgrow(info, Priority.ALWAYS);
+
+            heartBtn.getStyleClass().add("icon-btn");
+            heartBtn.setAccessibleText("Toggle favorite station");
+            heartBtn.setOnAction(e -> {
+                e.consume();
+                if (getItem() != null) {
+                    toggleFavoriteStation(getItem());
                 }
-                Dragboard db = startDragAndDrop(TransferMode.MOVE);
-                ClipboardContent cc = new ClipboardContent();
-                cc.putString(String.valueOf(getIndex()));
-                db.setContent(cc);
-                event.consume();
             });
-            setOnDragOver(event -> {
-                if (event.getGestureSource() != this && event.getDragboard().hasString()) {
-                    event.acceptTransferModes(TransferMode.MOVE);
-                }
-                event.consume();
-            });
-            setOnDragDropped(event -> {
-                Dragboard db = event.getDragboard();
-                boolean success = false;
-                if (db.hasString() && getItem() != null) {
-                    int from = Integer.parseInt(db.getString());
-                    int to = getIndex();
-                    engine.moveQueueItem(from, to);
-                    refreshQueueViews();
-                    success = true;
-                }
-                event.setDropCompleted(success);
-                event.consume();
-            });
-            setOnMouseClicked(event -> {
-                if (event.getClickCount() == 2 && getItem() != null) {
-                    engine.playTrackFromQueue(getIndex());
-                }
-            });
+
+            row.getChildren().addAll(badge, info, heartBtn);
         }
 
         @Override
-        protected void updateItem(Track item, boolean empty) {
+        protected void updateItem(Station item, boolean empty) {
             super.updateItem(item, empty);
             if (empty || item == null) {
+                setGraphic(null);
                 setText(null);
-            } else {
-                boolean current = getIndex() == engine.getQueue().getCurrentIndex();
-                setText((current ? "▶  " : "") + item.getTitle() + " — " + item.getArtist());
+                boundFavicon = "";
+                return;
             }
+            boolean offline = isOffline();
+            row.setOpacity(offline ? 0.58 : 1.0);
+            nameLbl.setText(item.name());
+            metaLbl.setText((offline ? "Offline · " : "") + item.subtitle());
+            tagsLbl.setText(item.tags().isBlank() ? "Live Internet Radio" : truncate(item.tags(), 56));
+            tagsLbl.setManaged(!item.tags().isBlank());
+            tagsLbl.setVisible(!item.tags().isBlank());
+
+            boolean isFav = context.getStationVaultStore().isFavorite(item);
+            heartBtn.setGraphic(Icons.heartIcon(isFav));
+
+            Color[] pair = ArtColorExtractor.gradientPair(item.name());
+            badge.setStyle("-fx-background-radius: 10px; -fx-background-color: linear-gradient(to bottom right, "
+                    + ArtColorExtractor.toCssRgba(pair[0], 0.9) + ", "
+                    + ArtColorExtractor.toCssRgba(pair[1], 0.9) + ");");
+            initialLbl.setText(item.name().substring(0, 1).toUpperCase(Locale.ROOT));
+
+            String iconUrl = item.favicon();
+            if (!iconUrl.equals(boundFavicon)) {
+                boundFavicon = iconUrl;
+                Image cached = !iconUrl.isBlank() ? logoCache.get(iconUrl) : null;
+                if (cached != null) {
+                    logo.setImage(cached);
+                    logo.setVisible(true);
+                    initialLbl.setVisible(false);
+                } else {
+                    logo.setImage(null);
+                    logo.setVisible(false);
+                    initialLbl.setVisible(true);
+                    if (!iconUrl.isBlank() && !offline) {
+                        Thread loader = new Thread(() -> context.getArtworkCache()
+                                .loadThumbnail(iconUrl, 40)
+                                .ifPresent(img -> {
+                                    logoCache.put(iconUrl, img);
+                                    Platform.runLater(() -> {
+                                        if (getItem() != null && iconUrl.equals(getItem().favicon())) {
+                                            logo.setImage(img);
+                                            logo.setVisible(true);
+                                            initialLbl.setVisible(false);
+                                        }
+                                    });
+                                }), "daypulse-cell-logo");
+                        loader.setDaemon(true);
+                        loader.start();
+                    }
+                }
+            }
+            setGraphic(row);
         }
     }
 }
