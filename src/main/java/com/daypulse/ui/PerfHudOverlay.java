@@ -1,7 +1,5 @@
 package com.daypulse.ui;
 
-import com.daypulse.ui.controls.IconButton;
-import com.daypulse.ui.controls.SvgIcons;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;

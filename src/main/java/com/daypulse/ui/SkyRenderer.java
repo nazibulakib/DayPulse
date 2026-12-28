@@ -1,8 +1,8 @@
 package com.daypulse.ui;
 
-import com.daypulse.core.ThemeMode;
-import com.daypulse.weather.SkyPhase;
-import com.daypulse.weather.SkyState;
+import com.daypulse.model.ThemeMode;
+import com.daypulse.model.SkyPhase;
+import com.daypulse.model.SkyState;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.layout.StackPane;
@@ -27,9 +27,9 @@ public class SkyRenderer extends StackPane {
     private static final int RAIN_COUNT = 160;
     private static final int ALPHA_BUCKETS = 20;
 
-    private static final Color NIGHT_TOP = Color.web("#050914");
-    private static final Color NIGHT_MID = Color.web("#0B1328");
-    private static final Color NIGHT_BOT = Color.web("#141F3D");
+    private static final Color NIGHT_TOP = Color.web("#070B14");
+    private static final Color NIGHT_MID = Color.web("#0B0F18");
+    private static final Color NIGHT_BOT = Color.web("#111827");
     private static final Color DAWN_TOP = Color.web("#131D3B");
     private static final Color DAWN_MID = Color.web("#3D375E");
     private static final Color DAWN_BOT = Color.web("#C77D63");
@@ -64,7 +64,7 @@ public class SkyRenderer extends StackPane {
     private static final Color STORM_MID = Color.web("#1F2A3A");
     private static final Color STORM_BOT = Color.web("#2E3A4B");
     private static final Color MOON_DISC = Color.rgb(236, 242, 255, 0.92);
-    private static final Color MOON_SHADOW = Color.rgb(9, 16, 36, 0.94);
+    private static final Color MOON_SHADOW = Color.rgb(9, 13, 22, 0.96);
     private static final Color VEIL_DARK = Color.rgb(11, 16, 32, 0.34);
     private static final Color VEIL_LIGHT = Color.rgb(247, 244, 238, 0.32);
 
@@ -124,6 +124,7 @@ public class SkyRenderer extends StackPane {
     private int cachedOvercastBucket = -1;
 
     private LinearGradient cachedHazeGradient;
+    private ThemeMode cachedHazeTheme;
     private int cachedHazeBucket = -1;
 
     private LinearGradient cachedRainMist;
@@ -320,11 +321,21 @@ public class SkyRenderer extends StackPane {
             Color bottom;
             if (themeMode == ThemeMode.LIGHT) {
                 switch (phase) {
-                    case NIGHT -> { top = LIGHT_NIGHT_TOP; mid = LIGHT_NIGHT_MID; bottom = LIGHT_NIGHT_BOT; }
-                    case DAWN -> { top = LIGHT_DAWN_TOP; mid = LIGHT_DAWN_MID; bottom = LIGHT_DAWN_BOT; }
-                    case GOLDEN_HOUR -> { top = LIGHT_GOLDEN_TOP; mid = LIGHT_GOLDEN_MID; bottom = LIGHT_GOLDEN_BOT; }
-                    case DUSK -> { top = LIGHT_DUSK_TOP; mid = LIGHT_DUSK_MID; bottom = LIGHT_DUSK_BOT; }
-                    default -> { top = DAY_LIGHT_TOP; mid = DAY_LIGHT_MID; bottom = DAY_LIGHT_BOT; }
+                    case NIGHT:
+                        top = LIGHT_NIGHT_TOP; mid = LIGHT_NIGHT_MID; bottom = LIGHT_NIGHT_BOT;
+                        break;
+                    case DAWN:
+                        top = LIGHT_DAWN_TOP; mid = LIGHT_DAWN_MID; bottom = LIGHT_DAWN_BOT;
+                        break;
+                    case GOLDEN_HOUR:
+                        top = LIGHT_GOLDEN_TOP; mid = LIGHT_GOLDEN_MID; bottom = LIGHT_GOLDEN_BOT;
+                        break;
+                    case DUSK:
+                        top = LIGHT_DUSK_TOP; mid = LIGHT_DUSK_MID; bottom = LIGHT_DUSK_BOT;
+                        break;
+                    default:
+                        top = DAY_LIGHT_TOP; mid = DAY_LIGHT_MID; bottom = DAY_LIGHT_BOT;
+                        break;
                 }
             } else if (phase == SkyPhase.NIGHT) {
                 top = NIGHT_TOP; mid = NIGHT_MID; bottom = NIGHT_BOT;
@@ -363,11 +374,19 @@ public class SkyRenderer extends StackPane {
         if (themeMode == ThemeMode.LIGHT) {
             return;
         }
-        double visibility = switch (skyState.phase()) {
-            case NIGHT -> 1.0;
-            case DAWN, DUSK -> 0.42;
-            default -> 0.0;
-        };
+        double visibility;
+        switch (skyState.phase()) {
+            case NIGHT:
+                visibility = 1.0;
+                break;
+            case DAWN:
+            case DUSK:
+                visibility = 0.42;
+                break;
+            default:
+                visibility = 0.0;
+                break;
+        }
         visibility *= (1.0 - skyState.cloudCover() * 0.85);
         if (visibility <= 0.02) {
             return;
@@ -385,16 +404,20 @@ public class SkyRenderer extends StackPane {
     }
 
     private void drawCelestialBodies(GraphicsContext gc, double w, double h) {
+        if (calmMode) {
+            return;
+        }
         double visibility = 1.0 - skyState.cloudCover() * 0.82;
         if (visibility <= 0.05) {
             return;
         }
         int visBucket = Math.min(ALPHA_BUCKETS, Math.max(0, (int) Math.round(visibility * ALPHA_BUCKETS)));
-        if (skyState.sunArcProgress() >= 0.0) {
-            double p = skyState.sunArcProgress();
-            double sx = w * (0.12 + 0.76 * p);
-            double sy = h * (0.76 - 0.56 * Math.sin(p * Math.PI));
-            double haloRadius = Math.min(w, h) * 0.28;
+        boolean showLightFallbackSun = themeMode == ThemeMode.LIGHT && skyState.sunArcProgress() < 0.0;
+        if (skyState.sunArcProgress() >= 0.0 || showLightFallbackSun) {
+            double p = skyState.sunArcProgress() >= 0.0 ? skyState.sunArcProgress() : 0.72;
+            double sx = w * (0.92 + 0.04 * p);
+            double sy = h * (0.18 - 0.04 * Math.sin(p * Math.PI));
+            double haloRadius = Math.min(w, h) * 0.11;
 
             boolean warmSun = skyState.phase() == SkyPhase.GOLDEN_HOUR || skyState.phase() == SkyPhase.DAWN;
             RadialGradient halo = warmSun ? SUN_HALO_GOLD[visBucket] : SUN_HALO_DAY[visBucket];
@@ -407,16 +430,16 @@ public class SkyRenderer extends StackPane {
             gc.fillOval(-1.0, -1.0, 2.0, 2.0);
             gc.restore();
 
-            double discR = 18.0;
+            double discR = 13.0;
             gc.setFill(coreColor);
             gc.fillOval(sx - discR, sy - discR, discR * 2, discR * 2);
         }
 
-        if (skyState.moonArcProgress() >= 0.0 && skyState.phase() == SkyPhase.NIGHT) {
+        if (themeMode == ThemeMode.DARK && skyState.moonArcProgress() >= 0.0 && skyState.phase() == SkyPhase.NIGHT) {
             double mp = skyState.moonArcProgress();
-            double mx = w * (0.16 + 0.68 * mp);
-            double my = h * (0.68 - 0.48 * Math.sin(mp * Math.PI));
-            double haloR = Math.min(w, h) * 0.16;
+            double mx = w * (0.935 + 0.025 * mp);
+            double my = h * (0.17 - 0.03 * Math.sin(mp * Math.PI));
+            double haloR = Math.min(w, h) * 0.095;
 
             gc.save();
             gc.translate(mx, my);
@@ -497,16 +520,25 @@ public class SkyRenderer extends StackPane {
         if (haze <= 0.01) {
             return;
         }
-        double effective = calmMode ? haze * 0.65 : haze;
+        double effective = calmMode ? haze * 0.55 : haze;
         int hazeBucket = (int) Math.round(effective * 50.0);
-        if (cachedHazeGradient == null || cachedHazeBucket != hazeBucket) {
+        if (cachedHazeGradient == null || cachedHazeTheme != themeMode || cachedHazeBucket != hazeBucket) {
+            cachedHazeTheme = themeMode;
             cachedHazeBucket = hazeBucket;
             double b = hazeBucket / 50.0;
-            cachedHazeGradient = new LinearGradient(
-                    0, 0.18, 0, 1.0, true, CycleMethod.NO_CYCLE,
-                    new Stop(0.0, Color.rgb(218, 146, 68, b * 0.25)),
-                    new Stop(0.55, Color.rgb(232, 152, 62, b * 0.72)),
-                    new Stop(1.0, Color.rgb(198, 118, 42, b)));
+            if (themeMode == ThemeMode.DARK) {
+                cachedHazeGradient = new LinearGradient(
+                        0, 0.35, 0, 1.0, true, CycleMethod.NO_CYCLE,
+                        new Stop(0.0, Color.rgb(11, 15, 24, 0.0)),
+                        new Stop(0.65, Color.rgb(190, 120, 60, b * 0.06)),
+                        new Stop(1.0, Color.rgb(190, 120, 60, b * 0.10)));
+            } else {
+                cachedHazeGradient = new LinearGradient(
+                        0, 0.25, 0, 1.0, true, CycleMethod.NO_CYCLE,
+                        new Stop(0.0, Color.rgb(218, 146, 68, b * 0.08)),
+                        new Stop(0.60, Color.rgb(225, 150, 70, b * 0.22)),
+                        new Stop(1.0, Color.rgb(198, 122, 48, b * 0.34)));
+            }
         }
         gc.setFill(cachedHazeGradient);
         gc.fillRect(0, 0, w, h);

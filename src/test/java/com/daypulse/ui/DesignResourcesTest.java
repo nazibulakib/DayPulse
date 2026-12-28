@@ -30,7 +30,6 @@ class DesignResourcesTest {
             "/licenses/LUCIDE_LICENSE.txt",
             "/images/icon/daypulse-icon.png",
             "/images/icon/daypulse-icon.svg",
-            "/data/beverages.json",
             "/data/mood-tags.json",
             "/data/substitutions.json",
             "/data/nutrition-ref.json",

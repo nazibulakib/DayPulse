@@ -1,7 +1,7 @@
 package com.daypulse.ui;
 
-import com.daypulse.core.ThemeMode;
-import com.daypulse.vitality.FocusPhase;
+import com.daypulse.model.ThemeMode;
+import com.daypulse.model.FocusPhase;
 import javafx.geometry.VPos;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
@@ -22,8 +22,8 @@ public class FocusRingCanvas extends StackPane {
 
     private static final Color BREAK_DARK = Color.web("#6EE7B7");
     private static final Color BREAK_LIGHT = Color.web("#047857");
-    private static final Color FOCUS_DARK = Color.web("#A78BFA");
-    private static final Color FOCUS_LIGHT = Color.web("#6D28D9");
+    private static final Color FOCUS_DARK = Color.web("#38BDF8");
+    private static final Color FOCUS_LIGHT = Color.web("#D97706");
     private static final Color TRACK_DARK = Color.rgb(255, 255, 255, 0.11);
     private static final Color TRACK_LIGHT = Color.rgb(27, 34, 51, 0.10);
     private static final Color TEXT_DARK = Color.web("#E8ECF4");
@@ -129,9 +129,15 @@ public class FocusRingCanvas extends StackPane {
         gc.clearRect(0, 0, w, h);
 
         boolean dark = themeMode == ThemeMode.DARK;
-        Color ringAccent = phase.isBreak()
-                ? (dark ? BREAK_DARK : BREAK_LIGHT)
-                : (dark ? FOCUS_DARK : FOCUS_LIGHT);
+        Color ringAccent;
+        RadialGradient[] palette;
+        if (phase.isBreak()) {
+            ringAccent = dark ? BREAK_DARK : BREAK_LIGHT;
+            palette = dark ? BREAK_DARK_HALOS : BREAK_LIGHT_HALOS;
+        } else {
+            ringAccent = dark ? FOCUS_DARK : FOCUS_LIGHT;
+            palette = dark ? FOCUS_DARK_HALOS : FOCUS_LIGHT_HALOS;
+        }
         Color trackColor = dark ? TRACK_DARK : TRACK_LIGHT;
         Color textColor = dark ? TEXT_DARK : TEXT_LIGHT;
         Color mutedColor = dark ? MUTED_DARK : MUTED_LIGHT;
@@ -140,9 +146,6 @@ public class FocusRingCanvas extends StackPane {
         double haloRadius = 88.0 + (running && !reduceMotion ? breath * 14.0 : 4.0);
         double haloAlpha = (running ? 0.24 : 0.10) * (reduceMotion ? 0.65 : (0.65 + 0.35 * breath));
         int bucket = Math.min(HALO_BUCKETS, Math.max(0, (int) Math.round((haloAlpha / 0.24) * HALO_BUCKETS)));
-        RadialGradient[] palette = phase.isBreak()
-                ? (dark ? BREAK_DARK_HALOS : BREAK_LIGHT_HALOS)
-                : (dark ? FOCUS_DARK_HALOS : FOCUS_LIGHT_HALOS);
 
         gc.setFill(palette[bucket]);
         gc.fillOval(cx - haloRadius, cy - haloRadius, haloRadius * 2, haloRadius * 2);

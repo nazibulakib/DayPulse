@@ -1,15 +1,13 @@
 package com.daypulse.ui;
 
-import com.daypulse.core.TemperatureUnit;
-import com.daypulse.core.ThemeMode;
-import com.daypulse.read.AnalysisAxis;
-import com.daypulse.sound.PlayerState;
-import com.daypulse.sound.Station;
-import com.daypulse.ui.controls.SvgIcons;
-import com.daypulse.vitality.CaffeineModel;
-import com.daypulse.vitality.FocusPhase;
-import com.daypulse.weather.HourlyPoint;
-import com.daypulse.weather.WeatherCondition;
+import com.daypulse.model.TemperatureUnit;
+import com.daypulse.model.ThemeMode;
+import com.daypulse.abstracts.AnalysisAxis;
+import com.daypulse.model.FocusPhase;
+import com.daypulse.model.PlayerState;
+import com.daypulse.model.Station;
+import com.daypulse.model.HourlyPoint;
+import com.daypulse.model.WeatherCondition;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.scene.Scene;
@@ -279,24 +277,6 @@ class MotionAndSpringTest {
                     new HourlyPoint(now.plusHours(1), 30.0, 20, 5.0, WeatherCondition.CLEAR, 25, 14.0, 50)
             ), TemperatureUnit.CELSIUS, true, ThemeMode.DARK, false);
 
-            CaffeineWaveCanvas wave = new CaffeineWaveCanvas();
-            wave.setWaveData(
-                    List.of(new CaffeineModel.CurvePoint(now, 120.0, 180.0)),
-                    now.toLocalDate().atStartOfDay(),
-                    now,
-                    now.toLocalDate().atTime(23, 0),
-                    LocalTime.of(6, 0),
-                    LocalTime.of(18, 0),
-                    CaffeineModel.DEFAULT_SLEEP_THRESHOLD_MG,
-                    true,
-                    true,
-                    ThemeMode.DARK,
-                    true,
-                    false);
-
-            TimelineCanvas timeline = new TimelineCanvas();
-            timeline.updateState(null, 0L, LocalTime.of(19, 0), ThemeMode.DARK);
-
             RadarChartCanvas radar = new RadarChartCanvas();
             radar.updateData(List.of(
                     new AnalysisAxis.AxisResult("hedge", "Hedging", 62.0, "Balanced", List.of("reportedly"))
@@ -304,6 +284,32 @@ class MotionAndSpringTest {
 
             assertEquals(baselineListeners, FrameClock.getInstance().getRegisteredCount(),
                     "Reduce Motion + stopAnimation must leave zero lingering FrameClock listeners");
+
+            // MiniPlayer wave -> hover volume swap contract
+            com.daypulse.logic.PlayerEngine engine = new com.daypulse.logic.PlayerEngine(
+                    new com.daypulse.logic.FakeAudioBackend(),
+                    new com.daypulse.logic.AppEventBus(),
+                    java.time.Clock.systemUTC(),
+                    null,
+                    Runnable::run);
+            try {
+                MiniPlayer mini = new MiniPlayer(engine, () -> false, () -> {});
+                assertFalse(mini.isShowingVolumeSlider(), "MiniPlayer must show live wave when not hovered");
+                mini.update(PlayerState.PLAYING, dhaka, 0.75, false, true);
+                assertTrue(mini.isVisible(), "MiniPlayer must become visible outside SoundPulse when playing");
+                com.daypulse.ui.ModernSlider miniVol =
+                        (com.daypulse.ui.ModernSlider) mini.lookup(".modern-slider");
+                assertNotNull(miniVol, "MiniPlayer must embed a ModernSlider volume control");
+                miniVol.setValue(0.30);
+                assertEquals(0.30, engine.getVolume(), 1e-4, "MiniPlayer volume slider must drive PlayerEngine volume");
+                engine.setVolume(0.62);
+                assertEquals(0.62, miniVol.getValue(), 1e-4, "External PlayerEngine volume change must sync MiniPlayer slider");
+                mini.update(PlayerState.PLAYING, dhaka, 0.62, true, true);
+                assertEquals(baselineListeners, FrameClock.getInstance().getRegisteredCount(),
+                        "Hidden MiniPlayer under Reduce Motion must not leak FrameClock listeners");
+            } finally {
+                engine.shutdown();
+            }
         });
     }
 

@@ -1,9 +1,9 @@
 package com.daypulse.ui;
 
-import com.daypulse.core.TemperatureUnit;
-import com.daypulse.core.ThemeMode;
-import com.daypulse.weather.AqiCategory;
-import com.daypulse.weather.HourlyPoint;
+import com.daypulse.model.TemperatureUnit;
+import com.daypulse.model.ThemeMode;
+import com.daypulse.model.AqiCategory;
+import com.daypulse.model.HourlyPoint;
 import javafx.geometry.VPos;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
@@ -89,8 +89,8 @@ public class StripChart extends Pane {
     private final FrameClock.FrameListener frameListener = this::onFrameTick;
 
     public StripChart() {
-        setMinSize(0, 150);
-        setPrefHeight(162);
+        setMinSize(0, 174);
+        setPrefHeight(186);
         canvas.setManaged(false);
         getChildren().add(canvas);
 

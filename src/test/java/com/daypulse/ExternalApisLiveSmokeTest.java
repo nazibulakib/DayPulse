@@ -1,15 +1,15 @@
 package com.daypulse;
 
-import com.daypulse.cook.OpenFoodFactsClient;
-import com.daypulse.cook.Recipe;
-import com.daypulse.cook.TheMealDbRecipeSource;
-import com.daypulse.data.JsonStore;
-import com.daypulse.data.Vault;
-import com.daypulse.net.JdkHttpGateway;
-import com.daypulse.read.FeedService;
-import com.daypulse.read.FeedSourceConfig;
-import com.daypulse.read.HeadlineItem;
-import com.daypulse.read.WikipediaService;
+import com.daypulse.fetcher.OpenFoodFactsClient;
+import com.daypulse.model.Recipe;
+import com.daypulse.fetcher.TheMealDbRecipeSource;
+import com.daypulse.io.JsonStore;
+import com.daypulse.io.Vault;
+import com.daypulse.fetcher.JdkHttpGateway;
+import com.daypulse.fetcher.FeedService;
+import com.daypulse.model.FeedSourceConfig;
+import com.daypulse.model.HeadlineItem;
+import com.daypulse.fetcher.WikipediaService;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -17,7 +17,6 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.List;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -45,9 +44,9 @@ class ExternalApisLiveSmokeTest {
     void openFoodFactsLiveLookupReturnsNutrition() throws Exception {
         Vault vault = new Vault(tempDir.resolve("off"), new JsonStore(), Clock.systemUTC());
         OpenFoodFactsClient client = new OpenFoodFactsClient(new JdkHttpGateway(), vault);
-        Optional<OpenFoodFactsClient.ProductNutrition> oliveOil = client.lookupByIngredientName("olive oil");
-        assertTrue(oliveOil.isPresent(), "Expected Open Food Facts result for olive oil");
-        assertTrue(oliveOil.get().kcalPer100g() > 100);
+        OpenFoodFactsClient.ProductNutrition oliveOil = client.lookupByIngredientName("olive oil");
+        assertNotNull(oliveOil, "Expected Open Food Facts result for olive oil");
+        assertTrue(oliveOil.kcalPer100g() > 100);
     }
 
     @Test

@@ -1,19 +1,20 @@
 package com.daypulse.ui;
 
-import com.daypulse.core.ThemeMode;
+import com.daypulse.model.ThemeMode;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.paint.CycleMethod;
 import javafx.scene.paint.LinearGradient;
 import javafx.scene.paint.Stop;
+import com.daypulse.abstracts.Visualizer;
 
 /**
  * Vertical rounded-bar spectrum visualizer.
  */
 public class BarsVisualizer extends Visualizer {
 
-    private static final Color SECONDARY_DARK = Color.web("#7CC4FF");
-    private static final Color SECONDARY_LIGHT = Color.web("#0369A1");
+    private static final Color SECONDARY_DARK = Color.web("#A78BFA");
+    private static final Color SECONDARY_LIGHT = Color.web("#B45309");
 
     private LinearGradient cachedGradient;
     private Color cachedAccent;
@@ -58,9 +59,18 @@ public class BarsVisualizer extends Visualizer {
         }
         gc.setFill(cachedGradient);
 
+        // Compress active FFT spectrum focus across 0..42 bands so compressed radio streams fill all 32 bars evenly.
+        int usableBins = Math.min(bands.length, 44);
         for (int i = 0; i < barCount; i++) {
-            float mag = bands[Math.min(bands.length - 1, i * 2)];
-            double bh = Math.max(4.0, mag * maxH);
+            int startBin = (i * usableBins) / barCount;
+            int endBin = Math.max(startBin + 1, ((i + 1) * usableBins) / barCount);
+            float peak = 0.0f;
+            for (int b = startBin; b < endBin && b < bands.length; b++) {
+                if (bands[b] > peak) {
+                    peak = bands[b];
+                }
+            }
+            double bh = Math.max(3.5, peak * maxH);
             double x = padX + i * step + (step - barW) * 0.5;
             gc.fillRoundRect(x, baseline - bh, barW, bh, 4, 4);
         }

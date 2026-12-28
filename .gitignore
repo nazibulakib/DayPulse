@@ -14,6 +14,7 @@ Thumbs.db
 # DayPulse local user data & secrets
 .daypulse/
 secrets.json
+api-key.txt
 *.log
 
 # Packaged installers

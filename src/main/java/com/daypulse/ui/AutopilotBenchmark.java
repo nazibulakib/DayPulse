@@ -1,13 +1,13 @@
 package com.daypulse.ui;
 
-import com.daypulse.app.AppContext;
-import com.daypulse.app.ModuleRegistry;
-import com.daypulse.core.DayPulseModule;
-import com.daypulse.core.Settings;
-import com.daypulse.core.ThemePreference;
-import com.daypulse.data.AtomicFiles;
-import com.daypulse.sound.Station;
-import com.daypulse.util.VaultException;
+import com.daypulse.logic.AppContext;
+import com.daypulse.logic.ModuleRegistry;
+import com.daypulse.abstracts.DayPulseModule;
+import com.daypulse.model.Settings;
+import com.daypulse.model.ThemePreference;
+import com.daypulse.io.AtomicFiles;
+import com.daypulse.model.Station;
+import com.daypulse.exception.VaultException;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.control.Slider;
@@ -175,36 +175,96 @@ public final class AutopilotBenchmark {
         }
 
         switch (step) {
-            case 0 -> host.selectModule(mods.get(0)); // Morning Pulse
-            case 1 -> host.selectModule(mods.get(Math.min(1, modCount - 1))); // VeriRead
-            case 2 -> host.selectModule(mods.get(Math.min(2, modCount - 1))); // CookShift
-            case 3 -> host.selectModule(mods.get(Math.min(3, modCount - 1))); // Vitality
-            case 4 -> host.selectModule(mods.get(Math.min(4, modCount - 1))); // SoundPulse
-            case 5 -> tuneSampleStation(0);
-            case 6 -> host.openDigest();
-            case 7 -> host.closeDigest();
-            case 8 -> setTheme(ThemePreference.LIGHT);
-            case 9 -> host.selectModule(mods.get(0));
-            case 10 -> host.selectModule(mods.get(Math.min(1, modCount - 1)));
-            case 11 -> host.selectModule(mods.get(Math.min(2, modCount - 1)));
-            case 12 -> host.selectModule(mods.get(Math.min(3, modCount - 1)));
-            case 13 -> host.selectModule(mods.get(Math.min(4, modCount - 1)));
-            case 14 -> tuneSampleStation(1);
-            case 15 -> host.openDigest();
-            case 16 -> host.closeDigest();
-            case 17 -> setTheme(ThemePreference.DARK);
-            case 18 -> host.selectModule(mods.get(Math.min(4, modCount - 1)));
-            case 19 -> host.selectModule(mods.get(Math.min(2, modCount - 1)));
-            case 20 -> host.selectModule(mods.get(Math.min(3, modCount - 1)));
-            case 21 -> host.selectModule(mods.get(Math.min(1, modCount - 1)));
-            case 22 -> host.selectModule(mods.get(0));
-            case 23 -> tuneSampleStation(2);
-            case 24 -> host.selectModule(mods.get(Math.min(4, modCount - 1)));
-            case 25 -> host.sweepDockButton(1);
-            case 26 -> host.sweepDockButton(3);
-            case 27 -> host.sweepDockButton(5);
-            case 28 -> host.selectModule(mods.get(0));
-            default -> host.sweepDockButton(-1);
+            case 0:
+                host.selectModule(mods.get(0)); // Morning Pulse
+                break;
+            case 1:
+                host.selectModule(mods.get(Math.min(1, modCount - 1))); // VeriRead
+                break;
+            case 2:
+                host.selectModule(mods.get(Math.min(2, modCount - 1))); // CookShift
+                break;
+            case 3:
+                host.selectModule(mods.get(Math.min(3, modCount - 1))); // Study & Focus
+                break;
+            case 4:
+                host.selectModule(mods.get(Math.min(4, modCount - 1))); // SoundPulse
+                break;
+            case 5:
+                tuneSampleStation(0);
+                break;
+            case 6:
+                host.openDigest();
+                break;
+            case 7:
+                host.closeDigest();
+                break;
+            case 8:
+                setTheme(ThemePreference.LIGHT);
+                break;
+            case 9:
+                host.selectModule(mods.get(0));
+                break;
+            case 10:
+                host.selectModule(mods.get(Math.min(1, modCount - 1)));
+                break;
+            case 11:
+                host.selectModule(mods.get(Math.min(2, modCount - 1)));
+                break;
+            case 12:
+                host.selectModule(mods.get(Math.min(3, modCount - 1)));
+                break;
+            case 13:
+                host.selectModule(mods.get(Math.min(4, modCount - 1)));
+                break;
+            case 14:
+                tuneSampleStation(1);
+                break;
+            case 15:
+                host.openDigest();
+                break;
+            case 16:
+                host.closeDigest();
+                break;
+            case 17:
+                setTheme(ThemePreference.DARK);
+                break;
+            case 18:
+                host.selectModule(mods.get(Math.min(4, modCount - 1)));
+                break;
+            case 19:
+                host.selectModule(mods.get(Math.min(2, modCount - 1)));
+                break;
+            case 20:
+                host.selectModule(mods.get(Math.min(3, modCount - 1)));
+                break;
+            case 21:
+                host.selectModule(mods.get(Math.min(1, modCount - 1)));
+                break;
+            case 22:
+                host.selectModule(mods.get(0));
+                break;
+            case 23:
+                tuneSampleStation(2);
+                break;
+            case 24:
+                host.selectModule(mods.get(Math.min(4, modCount - 1)));
+                break;
+            case 25:
+                host.sweepDockButton(1);
+                break;
+            case 26:
+                host.sweepDockButton(3);
+                break;
+            case 27:
+                host.sweepDockButton(5);
+                break;
+            case 28:
+                host.selectModule(mods.get(0));
+                break;
+            default:
+                host.sweepDockButton(-1);
+                break;
         }
     }
 
@@ -237,11 +297,15 @@ public final class AutopilotBenchmark {
         if (!node.isVisible() || !node.isManaged()) {
             return;
         }
-        if (node instanceof Slider s && !s.isDisabled()) {
-            out.add(s);
-            return;
+        if (node instanceof Slider) {
+            Slider s = (Slider) node;
+            if (!s.isDisabled()) {
+                out.add(s);
+                return;
+            }
         }
-        if (node instanceof Parent p) {
+        if (node instanceof Parent) {
+            Parent p = (Parent) node;
             for (Node child : p.getChildrenUnmodifiable()) {
                 collectVisibleSliders(child, out);
             }

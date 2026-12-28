@@ -1,7 +1,7 @@
 package com.daypulse.ui;
 
-import com.daypulse.core.ThemeMode;
-import com.daypulse.read.AnalysisAxis;
+import com.daypulse.model.ThemeMode;
+import com.daypulse.abstracts.AnalysisAxis;
 import javafx.geometry.VPos;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
@@ -207,11 +207,15 @@ public class RadarChartCanvas extends Canvas {
     }
 
     private static String shortLabel(String full) {
-        return switch (full) {
-            case "Emotional Intensity" -> "Emotion";
-            case "Headline–Body Mismatch" -> "Mismatch";
-            case "Balance / Hedging" -> "Hedging";
-            default -> full;
-        };
+        switch (full) {
+            case "Emotional Intensity":
+                return "Emotion";
+            case "Headline–Body Mismatch":
+                return "Mismatch";
+            case "Balance / Hedging":
+                return "Hedging";
+            default:
+                return full;
+        }
     }
 }

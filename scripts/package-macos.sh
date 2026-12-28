@@ -1,31 +1,46 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Build a self-contained macOS .app bundle for DayPulse using JDK jpackage.
+# Build a self-contained macOS .app or .dmg bundle for DayPulse without Maven.
 # Usage: ./scripts/package-macos.sh [app-image|dmg]
 TYPE="${1:-app-image}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-if ! command -v jpackage >/dev/null 2>&1; then
-  echo "Error: jpackage was not found on PATH (requires JDK 17+ or 21+)." >&2
+JDK21_HOME="/Library/Java/JavaVirtualMachines/jdk-21.jdk/Contents/Home"
+if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/javac" ] && [ -x "$JAVA_HOME/bin/jpackage" ]; then
+  TOOL_BIN="$JAVA_HOME/bin"
+elif [ -x "$JDK21_HOME/bin/javac" ] && [ -x "$JDK21_HOME/bin/jpackage" ]; then
+  TOOL_BIN="$JDK21_HOME/bin"
+else
+  TOOL_BIN=""
+fi
+
+JAVAC_BIN="${TOOL_BIN:+$TOOL_BIN/}javac"
+JAR_BIN="${TOOL_BIN:+$TOOL_BIN/}jar"
+JPACKAGE_BIN="${TOOL_BIN:+$TOOL_BIN/}jpackage"
+
+if ! command -v "$JAVAC_BIN" >/dev/null 2>&1 || ! command -v "$JPACKAGE_BIN" >/dev/null 2>&1; then
+  echo "Error: javac/jpackage not found on PATH (requires JDK 21+)." >&2
   exit 1
 fi
 
-echo "==> Building DayPulse JAR and runtime dependencies..."
-mvn -q clean package dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=target/mods
-cp target/daypulse-0.1.0-SNAPSHOT.jar target/mods/
+echo "==> Compiling DayPulse and collecting lib/app dependencies..."
+rm -rf out/packaging-classes out/packaging-sources.txt out/mods dist
+mkdir -p out/packaging-classes out/mods dist
 
-rm -rf dist
-mkdir -p dist
+find src/main/java -name '*.java' > out/packaging-sources.txt
+"$JAVAC_BIN" --release 21 -encoding UTF-8 -cp "lib/app/*" -d out/packaging-classes "@out/packaging-sources.txt"
+cp -R src/main/resources/. out/packaging-classes/
+"$JAR_BIN" --create --file out/mods/daypulse.jar --main-class com.daypulse.ui.Launcher -C out/packaging-classes .
+cp lib/app/*.jar out/mods/
 
 ICON_PNG="src/main/resources/images/icon/daypulse-icon.png"
-ICON_ICNS="target/DayPulse.icns"
+ICON_ICNS="out/DayPulse.icns"
 ICON_FLAG=()
 
-# macOS jpackage expects .icns for app icons; generate one cleanly from the bundled PNG if sips+iconutil exist.
 if [[ "$(uname -s)" == "Darwin" ]] && [[ -f "$ICON_PNG" ]] && command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
-  ICONSET_DIR="target/DayPulse.iconset"
+  ICONSET_DIR="out/DayPulse.iconset"
   rm -rf "$ICONSET_DIR"
   mkdir -p "$ICONSET_DIR"
   sips -z 16 16     "$ICON_PNG" --out "$ICONSET_DIR/icon_16x16.png" >/dev/null 2>&1 || true
@@ -42,14 +57,15 @@ if [[ "$(uname -s)" == "Darwin" ]] && [[ -f "$ICON_PNG" ]] && command -v sips >/
 fi
 
 echo "==> Packaging DayPulse ($TYPE) into ./dist..."
-jpackage \
+"$JPACKAGE_BIN" \
   --type "$TYPE" \
   --name DayPulse \
-  --app-version 0.1.0 \
+  --app-version 1.0.0 \
   --description "DayPulse - Calm Daily Companion" \
-  --input target/mods \
-  --main-jar daypulse-0.1.0-SNAPSHOT.jar \
-  --main-class com.daypulse.app.Launcher \
+  --input out/mods \
+  --main-jar daypulse.jar \
+  --main-class com.daypulse.ui.Launcher \
+  --java-options "--enable-native-access=ALL-UNNAMED" \
   --dest dist \
   "${ICON_FLAG[@]}"
 

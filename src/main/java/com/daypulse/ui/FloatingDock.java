@@ -1,7 +1,6 @@
 package com.daypulse.ui;
 
-import com.daypulse.core.DayPulseModule;
-import com.daypulse.ui.controls.SvgIcons;
+import com.daypulse.abstracts.DayPulseModule;
 import javafx.application.Platform;
 import javafx.geometry.Pos;
 import javafx.scene.layout.HBox;
@@ -27,23 +26,32 @@ public class FloatingDock extends StackPane {
     private final List<DockButton> allButtons = new ArrayList<>();
     private final List<DayPulseModule> modules = new ArrayList<>();
     private final Region activeIndicator = new Region();
-    private final HBox buttonRow = new HBox(10);
+    private final HBox buttonRow = new HBox(8);
     private final BooleanSupplier reduceMotion;
-    private DockButton digestButton;
     private int activeIndex = 0;
 
     private final Motion.SpringValue indicatorXSpring = new Motion.SpringValue(0.0, 28.0);
-    private final Motion.SpringValue indicatorWidthSpring = new Motion.SpringValue(44.0, 28.0);
+    private final Motion.SpringValue indicatorWidthSpring = new Motion.SpringValue(40.0, 28.0);
     private final FrameClock.FrameListener indicatorFrameListener = this::onIndicatorFrame;
     private boolean indicatorAnimating = false;
     private boolean indicatorPrimed = false;
-    private double activeIndicatorHeight = 44.0;
+    private double activeIndicatorHeight = 40.0;
 
     public FloatingDock(
             List<DayPulseModule> workspaceModules,
             BooleanSupplier reduceMotion,
             Consumer<DayPulseModule> onSelectModule,
             Runnable onToggleDigest) {
+        this(workspaceModules, reduceMotion, onSelectModule, onToggleDigest, () -> {
+        });
+    }
+
+    public FloatingDock(
+            List<DayPulseModule> workspaceModules,
+            BooleanSupplier reduceMotion,
+            Consumer<DayPulseModule> onSelectModule,
+            Runnable onToggleDigest,
+            Runnable onToggleAi) {
         this.reduceMotion = reduceMotion;
         this.modules.addAll(workspaceModules);
 
@@ -54,7 +62,8 @@ public class FloatingDock extends StackPane {
         activeIndicator.getStyleClass().add("dock-indicator");
         activeIndicator.setManaged(false);
         activeIndicator.setMouseTransparent(true);
-        activeIndicator.resize(44, 44);
+        activeIndicator.setVisible(false);
+        activeIndicator.resize(40, 40);
 
         buttonRow.setAlignment(Pos.CENTER);
 
@@ -62,27 +71,13 @@ public class FloatingDock extends StackPane {
             DayPulseModule module = modules.get(i);
             final int buttonIndex = i;
             String shortcutHint = module.getTitle() + " (Ctrl+" + (i + 1) + ")";
-            DockButton btn = new DockButton(module.getTitle(), shortcutHint, module.createIcon(), reduceMotion);
+            String shortLabel = shortTabLabelFor(module);
+            DockButton btn = new DockButton(shortLabel, module.getTitle(), shortcutHint, module.createIcon(), reduceMotion);
             btn.setOnAction(e -> onSelectModule.accept(module));
             btn.setOnMouseEntered(e -> updateMagnification(buttonIndex));
             allButtons.add(btn);
             buttonRow.getChildren().add(btn);
         }
-
-        Region separator = new Region();
-        separator.getStyleClass().add("dock-separator");
-        buttonRow.getChildren().add(separator);
-
-        final int digestIndex = allButtons.size();
-        digestButton = new DockButton(
-                "Daily Digest",
-                "Daily Digest (Ctrl+D)",
-                SvgIcons.sized(SvgIcons.Icon.BOOK_OPEN, 20),
-                reduceMotion);
-        digestButton.setOnAction(e -> onToggleDigest.run());
-        digestButton.setOnMouseEntered(e -> updateMagnification(digestIndex));
-        allButtons.add(digestButton);
-        buttonRow.getChildren().add(digestButton);
 
         setOnMouseExited(e -> resetMagnification());
 
@@ -94,11 +89,34 @@ public class FloatingDock extends StackPane {
             }
         });
 
-        widthProperty().addListener((obs, o, n) -> Platform.runLater(() -> snapIndicatorTo(activeIndex)));
+        widthProperty().addListener((obs, o, n) -> {
+            // Pill indicator renders directly inside active DockButton for pixel-exact alignment.
+        });
         Platform.runLater(() -> {
             setActiveModuleIndex(0);
-            snapIndicatorTo(0);
+            layout();
         });
+    }
+
+    private static String shortTabLabelFor(DayPulseModule module) {
+        if (module == null || module.getId() == null) {
+            return "";
+        }
+        switch (module.getId()) {
+            case "morning-pulse":
+                return "Morning";
+            case "veriread":
+                return "News";
+            case "cookshift":
+                return "Cook";
+            case "focus":
+            case "vitality":
+                return "Focus";
+            case "soundpulse":
+                return "Radio";
+            default:
+                return module.getTitle();
+        }
     }
 
     /**
@@ -110,12 +128,16 @@ public class FloatingDock extends StackPane {
             return 1.0;
         }
         int distance = Math.abs(index - hoveredIndex);
-        return switch (distance) {
-            case 0 -> MAX_MAGNIFICATION;
-            case 1 -> FIRST_NEIGHBOR_SCALE;
-            case 2 -> SECOND_NEIGHBOR_SCALE;
-            default -> 1.0;
-        };
+        switch (distance) {
+            case 0:
+                return MAX_MAGNIFICATION;
+            case 1:
+                return FIRST_NEIGHBOR_SCALE;
+            case 2:
+                return SECOND_NEIGHBOR_SCALE;
+            default:
+                return 1.0;
+        }
     }
 
     /**
@@ -129,22 +151,29 @@ public class FloatingDock extends StackPane {
         for (int i = 0; i < modules.size(); i++) {
             allButtons.get(i).setActive(i == index);
         }
-        Platform.runLater(() -> moveIndicatorTo(index, reduceMotion.getAsBoolean() || Motion.isReduceMotion()));
+        allButtons.get(index).animateMagnification(1.0, true);
+        Platform.runLater(() -> {
+            applyCss();
+            layout();
+        });
     }
 
     /**
-     * Updates the visual active highlight on the Daily Digest trigger button.
+     * Retained for shell controller compatibility now that Daily Digest lives in the utility pill.
      */
     public void setDigestOpen(boolean open) {
-        if (digestButton != null) {
-            digestButton.setActive(open);
-        }
+    }
+
+    /**
+     * Retained for shell controller compatibility now that DayPulse AI lives in the utility pill.
+     */
+    public void setAiOpen(boolean open) {
     }
 
     private void updateMagnification(int hoveredIndex) {
         boolean reduced = reduceMotion.getAsBoolean() || Motion.isReduceMotion();
         for (int i = 0; i < allButtons.size(); i++) {
-            double scale = computeTargetScale(i, hoveredIndex, reduced);
+            double scale = (i == activeIndex) ? 1.0 : computeTargetScale(i, hoveredIndex, reduced);
             allButtons.get(i).animateMagnification(scale, reduced);
         }
     }

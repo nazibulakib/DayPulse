@@ -1,8 +1,8 @@
 package com.daypulse.ui;
 
-import com.daypulse.core.ThemeMode;
-import com.daypulse.sound.PlayerState;
-import com.daypulse.sound.Station;
+import com.daypulse.model.ThemeMode;
+import com.daypulse.model.PlayerState;
+import com.daypulse.model.Station;
 import javafx.geometry.VPos;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
@@ -30,10 +30,10 @@ public class TuningDialCanvas extends StackPane {
     private static final Color TRACK_LIGHT = Color.rgb(27, 34, 51, 0.14);
     private static final Color TEXT_DARK = Color.web("#9AA4B8");
     private static final Color TEXT_LIGHT = Color.web("#556075");
-    private static final Color NEEDLE_DARK = Color.web("#F472B6");
-    private static final Color NEEDLE_LIGHT = Color.web("#BE185D");
-    private static final Color PILL_BG_DARK = Color.rgb(244, 114, 182, 0.22);
-    private static final Color PILL_BG_LIGHT = Color.rgb(190, 24, 93, 0.14);
+    private static final Color NEEDLE_DARK = Color.web("#38BDF8");
+    private static final Color NEEDLE_LIGHT = Color.web("#D97706");
+    private static final Color PILL_BG_DARK = Color.rgb(56, 189, 248, 0.20);
+    private static final Color PILL_BG_LIGHT = Color.rgb(217, 119, 6, 0.14);
     private static final int SHIMMER_STEPS = 24;
     private static final LinearGradient[] SHIMMER_DARK = buildShimmerCache(NEEDLE_DARK);
     private static final LinearGradient[] SHIMMER_LIGHT = buildShimmerCache(NEEDLE_LIGHT);
