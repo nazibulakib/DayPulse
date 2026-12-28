@@ -21,6 +21,8 @@ public class Chip extends HBox {
     public Chip(String text, String accentClass, Color dotColor) {
         super(6);
         setAlignment(Pos.CENTER);
+        setMinSize(USE_PREF_SIZE, USE_PREF_SIZE);
+        setMaxSize(USE_PREF_SIZE, USE_PREF_SIZE);
         getStyleClass().add("chip");
         if (accentClass != null && !accentClass.isBlank()) {
             getStyleClass().add(accentClass);

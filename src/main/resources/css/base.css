@@ -4,6 +4,8 @@
     -fx-font-size: 14px;
     -fx-background-color: -dp-bg;
     -fx-text-fill: -dp-text;
+    -fx-focus-color: transparent;
+    -fx-faint-focus-color: transparent;
 }
 
 .label {
@@ -49,58 +51,88 @@
 
 /* 3 Shadow levels */
 .shadow-sm {
-    -fx-effect: dropshadow(gaussian, -dp-shadow-sm, 10, 0.0, 0, 2);
+    -fx-effect: dropshadow(two-pass-box, -dp-shadow-sm, 6, 0.0, 0, 2);
 }
 
 .shadow-md {
-    -fx-effect: dropshadow(gaussian, -dp-shadow-md, 20, 0.0, 0, 6);
+    -fx-effect: dropshadow(two-pass-box, -dp-shadow-md, 12, 0.0, 0, 4);
 }
 
 .shadow-lg {
-    -fx-effect: dropshadow(gaussian, -dp-shadow-lg, 34, 0.0, 0, 12);
+    -fx-effect: dropshadow(two-pass-box, -dp-shadow-lg, 18, 0.0, 0, 8);
 }
 
 /* Keyboard focus accessibility ring across all interactive controls */
-.button:focused,
-.toggle-button:focused,
-.menu-button:focused,
-.dock-btn:focused,
-.icon-btn:focused,
-.chip-btn:focused,
-.combo-box:focused,
+.button:focus-visible,
+.toggle-button:focus-visible,
+.menu-button:focus-visible,
+.dock-btn:focus-visible,
+.icon-btn:focus-visible,
+.dp-icon-button:focus-visible,
+.chip-btn:focus-visible,
+.combo-box:focus-visible,
 .text-field:focused,
-.list-view:focused,
-.tab-pane:focused > .tab-header-area > .headers-region > .tab:selected {
+.list-view:focus-visible,
+.tab-pane:focus-visible > .tab-header-area > .headers-region > .tab:selected {
     -fx-border-color: -dp-focus-ring;
     -fx-border-width: 1.5px;
 }
 
-.slider:focused .thumb,
-.check-box:focused .box {
+.slider:focus-visible .thumb,
+.check-box:focus-visible .box {
     -fx-border-color: -dp-focus-ring;
     -fx-border-width: 1.8px;
 }
 
 /* Clean minimalist scrollbars */
-.scroll-pane {
+.scroll-pane,
+.workspace-scroll {
     -fx-background-color: transparent;
     -fx-background: transparent;
     -fx-padding: 0;
+    -fx-border-width: 0;
 }
 
-.scroll-pane > .viewport {
+.scroll-pane > .viewport,
+.workspace-scroll > .viewport,
+.scroll-pane > .corner,
+.list-view .corner,
+.virtual-flow > .corner {
     -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-border-width: 0;
 }
 
 .scroll-bar:vertical,
 .scroll-bar:horizontal {
     -fx-background-color: transparent;
+    -fx-padding: 2px 1.5px;
+}
+
+.scroll-bar:vertical {
+    -fx-pref-width: 8px;
+}
+
+.scroll-bar:horizontal {
+    -fx-pref-height: 8px;
+}
+
+.list-view .scroll-bar:horizontal {
+    -fx-background-color: transparent;
+    -fx-pref-height: 0;
+    -fx-max-height: 0;
+    -fx-opacity: 0;
 }
 
 .scroll-bar:vertical .thumb,
 .scroll-bar:horizontal .thumb {
-    -fx-background-color: -dp-border-strong;
+    -fx-background-color: rgba(148, 163, 184, 0.35);
     -fx-background-radius: 999px;
+}
+
+.scroll-bar:vertical .track,
+.scroll-bar:horizontal .track {
+    -fx-background-color: transparent;
 }
 
 .scroll-bar .increment-button,
@@ -108,4 +140,11 @@
     -fx-padding: 0;
     -fx-pref-height: 0;
     -fx-pref-width: 0;
+    -fx-background-color: transparent;
+}
+
+.scroll-bar .increment-arrow,
+.scroll-bar .decrement-arrow {
+    -fx-shape: "";
+    -fx-padding: 0;
 }

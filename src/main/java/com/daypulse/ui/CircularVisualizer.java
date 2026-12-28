@@ -1,9 +1,10 @@
 package com.daypulse.ui;
 
-import com.daypulse.core.ThemeMode;
+import com.daypulse.model.ThemeMode;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.StrokeLineCap;
+import com.daypulse.abstracts.Visualizer;
 
 /**
  * Circular radial-spoke visualizer framing the central album art card.
@@ -12,7 +13,7 @@ public class CircularVisualizer extends Visualizer {
 
     private static final int SPOKES = 48;
     private static final Color SECONDARY_DARK = Color.web("#A78BFA");
-    private static final Color SECONDARY_LIGHT = Color.web("#6D28D9");
+    private static final Color SECONDARY_LIGHT = Color.web("#B45309");
 
     private final Color[] spokePalette = new Color[SPOKES];
     private final double[] cosLut = precomputeTrig(true);
@@ -57,8 +58,9 @@ public class CircularVisualizer extends Visualizer {
         gc.setLineCap(StrokeLineCap.ROUND);
         gc.setLineWidth(3.0);
 
+        int usableBins = Math.min(bands.length, 44);
         for (int i = 0; i < SPOKES; i++) {
-            float mag = bands[(i * bands.length) / SPOKES];
+            float mag = bands[(i * usableBins) / SPOKES];
             double len = 4.0 + mag * maxLen;
             double cosA = cosLut[i];
             double sinA = sinLut[i];

@@ -1,20 +1,21 @@
 package com.daypulse.ui;
 
-import com.daypulse.core.ThemeMode;
+import com.daypulse.model.ThemeMode;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
 import javafx.scene.paint.CycleMethod;
 import javafx.scene.paint.LinearGradient;
 import javafx.scene.paint.Stop;
 import javafx.scene.shape.StrokeLineCap;
+import com.daypulse.abstracts.Visualizer;
 
 /**
  * Smooth symmetric waveform line visualizer.
  */
 public class WaveVisualizer extends Visualizer {
 
-    private static final Color SECONDARY_DARK = Color.web("#6EE7B7");
-    private static final Color SECONDARY_LIGHT = Color.web("#047857");
+    private static final Color SECONDARY_DARK = Color.web("#A78BFA");
+    private static final Color SECONDARY_LIGHT = Color.web("#B45309");
 
     private LinearGradient cachedStroke;
     private Color cachedAccent;
@@ -32,7 +33,7 @@ public class WaveVisualizer extends Visualizer {
             float[] bands,
             ThemeMode themeMode,
             Color accent) {
-        int pts = 48;
+        int pts = 56;
         double padX = 12.0;
         double step = (width - padX * 2) / (pts - 1);
         double midY = height * 0.52;
@@ -51,12 +52,16 @@ public class WaveVisualizer extends Visualizer {
         gc.setLineWidth(2.6);
         gc.setLineCap(StrokeLineCap.ROUND);
 
+        int usableBins = Math.min(bands.length, 44);
         gc.beginPath();
         for (int i = 0; i < pts; i++) {
-            float mag = bands[Math.min(bands.length - 1, i)];
+            int bin = (i * (usableBins - 1)) / (pts - 1);
+            float mag = bands[Math.min(bands.length - 1, bin)];
+            double window = Math.sin((i / (double) (pts - 1)) * Math.PI);
             double sign = (i % 2 == 0) ? -1.0 : 1.0;
+            double offset = mag <= 0.045f ? 0.0 : sign * mag * amp * (0.35 + 0.65 * window);
             double x = padX + i * step;
-            double y = midY + sign * mag * amp;
+            double y = midY + offset;
             if (i == 0) {
                 gc.moveTo(x, y);
             } else {

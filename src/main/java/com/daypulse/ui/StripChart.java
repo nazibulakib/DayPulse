@@ -1,14 +1,9 @@
 package com.daypulse.ui;
 
-import com.daypulse.core.TemperatureUnit;
-import com.daypulse.core.ThemeMode;
-import com.daypulse.weather.AqiCategory;
-import com.daypulse.weather.HourlyPoint;
-import javafx.animation.KeyFrame;
-import javafx.animation.KeyValue;
-import javafx.animation.Timeline;
-import javafx.beans.property.DoubleProperty;
-import javafx.beans.property.SimpleDoubleProperty;
+import com.daypulse.model.TemperatureUnit;
+import com.daypulse.model.ThemeMode;
+import com.daypulse.model.AqiCategory;
+import com.daypulse.model.HourlyPoint;
 import javafx.geometry.VPos;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
@@ -19,11 +14,12 @@ import javafx.scene.paint.LinearGradient;
 import javafx.scene.paint.Stop;
 import javafx.scene.text.Font;
 import javafx.scene.text.TextAlignment;
-import javafx.util.Duration;
 
 import java.time.format.DateTimeFormatter;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * 24-hour weather strip chart Canvas plotting temperature curve,
@@ -33,33 +29,91 @@ public class StripChart extends Pane {
 
     private static final DateTimeFormatter FMT_24H = DateTimeFormatter.ofPattern("HH");
     private static final DateTimeFormatter FMT_12H = DateTimeFormatter.ofPattern("ha");
+    private static final DateTimeFormatter FMT_HOVER_24H = DateTimeFormatter.ofPattern("HH:mm");
+    private static final DateTimeFormatter FMT_HOVER_12H = DateTimeFormatter.ofPattern("h a");
+    private static final Font FONT_11 = Font.font("Inter", 11);
+
+    private static final Color TEXT_DARK = Color.web("#E8ECF4");
+    private static final Color TEXT_LIGHT = Color.web("#1B2233");
+    private static final Color MUTED_DARK = Color.web("#9AA4B8");
+    private static final Color MUTED_LIGHT = Color.web("#556075");
+    private static final Color GRID_DARK = Color.rgb(255, 255, 255, 0.08);
+    private static final Color GRID_LIGHT = Color.rgb(27, 34, 51, 0.08);
+    private static final Color TEMP_DARK = Color.web("#FFB86B");
+    private static final Color TEMP_LIGHT = Color.web("#C2610C");
+    private static final Color RAIN_DARK = Color.rgb(124, 196, 255, 0.38);
+    private static final Color RAIN_LIGHT = Color.rgb(3, 105, 161, 0.32);
+    private static final Color CROSSHAIR_DARK = Color.rgb(255, 255, 255, 0.35);
+    private static final Color CROSSHAIR_LIGHT = Color.rgb(27, 34, 51, 0.28);
+    private static final Color PILL_DARK = Color.rgb(15, 22, 42, 0.92);
+    private static final Color PILL_LIGHT = Color.rgb(255, 253, 248, 0.95);
+    private static final Map<AqiCategory, Color> AQI_COLORS = buildAqiColors();
+
+    private static Map<AqiCategory, Color> buildAqiColors() {
+        EnumMap<AqiCategory, Color> map = new EnumMap<>(AqiCategory.class);
+        for (AqiCategory cat : AqiCategory.values()) {
+            map.put(cat, Color.web(cat.getColorHex(), 0.78));
+        }
+        return map;
+    }
+
+    private LinearGradient cachedTempFill;
+    private ThemeMode cachedFillTheme;
+    private double cachedFillTop = -1.0;
+    private double cachedFillBottom = -1.0;
+
+    private static final double REVEAL_SECONDS = 0.45;
+    private static final double MORPH_SECONDS = 0.32;
 
     private final Canvas canvas = new Canvas();
-    private final DoubleProperty revealProgress = new SimpleDoubleProperty(1.0);
 
     private List<HourlyPoint> points = List.of();
     private TemperatureUnit unit = TemperatureUnit.CELSIUS;
     private boolean use24Hour = false;
     private ThemeMode themeMode = ThemeMode.DARK;
     private int hoveredIndex = -1;
-    private Timeline revealTimeline;
+
+    private double[] startTemps = new double[0];
+    private double[] currentTemps = new double[0];
+    private double[] targetTemps = new double[0];
+    private double[] startRains = new double[0];
+    private double[] currentRains = new double[0];
+    private double[] targetRains = new double[0];
+    private double[] bufXs = new double[0];
+    private double[] bufYs = new double[0];
+    private boolean hasRenderedData = false;
+    private boolean morphMode = false;
+    private double revealProgress = 1.0;
+    private double animElapsed = 0.0;
+    private boolean animating = false;
+    private final FrameClock.FrameListener frameListener = this::onFrameTick;
 
     public StripChart() {
-        setMinHeight(190);
-        setPrefHeight(205);
+        setMinSize(0, 174);
+        setPrefHeight(186);
+        canvas.setManaged(false);
         getChildren().add(canvas);
-        canvas.widthProperty().bind(widthProperty());
-        canvas.heightProperty().bind(heightProperty());
-
-        widthProperty().addListener((o, ov, nv) -> draw());
-        heightProperty().addListener((o, ov, nv) -> draw());
-        revealProgress.addListener((o, ov, nv) -> draw());
 
         setOnMouseMoved(e -> updateHover(e.getX()));
         setOnMouseExited(e -> {
             hoveredIndex = -1;
             draw();
         });
+        sceneProperty().addListener((o, ov, nv) -> {
+            if (nv == null) {
+                stopLoop();
+            }
+        });
+    }
+
+    @Override
+    protected void layoutChildren() {
+        double w = Math.max(1.0, getWidth());
+        double h = Math.max(1.0, getHeight());
+        canvas.setWidth(w);
+        canvas.setHeight(h);
+        canvas.relocate(0, 0);
+        draw();
     }
 
     public void setData(
@@ -81,20 +135,103 @@ public class StripChart extends Pane {
     }
 
     private void playReveal(boolean reduceMotion) {
-        if (revealTimeline != null) {
-            revealTimeline.stop();
-        }
-        if (reduceMotion) {
-            revealProgress.set(1.0);
+        int n = points.size();
+        if (n == 0) {
+            stopLoop();
             draw();
             return;
         }
-        revealProgress.set(0.0);
-        revealTimeline = new Timeline(
-                new KeyFrame(Duration.ZERO, new KeyValue(revealProgress, 0.0)),
-                new KeyFrame(MotionTokens.SLOW, new KeyValue(revealProgress, 1.0, MotionTokens.EASE_OUT))
-        );
-        revealTimeline.play();
+        ensureBuffers(n);
+        for (int i = 0; i < n; i++) {
+            double nextTemp = unit.formatValue(points.get(i).temperatureCelsius());
+            double nextRain = points.get(i).precipitationProbability();
+            startTemps[i] = i < currentTemps.length ? currentTemps[i] : nextTemp;
+            targetTemps[i] = nextTemp;
+            startRains[i] = i < currentRains.length ? currentRains[i] : nextRain;
+            targetRains[i] = nextRain;
+        }
+
+        if (reduceMotion || Motion.isReduceMotion()) {
+            stopLoop();
+            System.arraycopy(targetTemps, 0, currentTemps, 0, n);
+            System.arraycopy(targetRains, 0, currentRains, 0, n);
+            revealProgress = 1.0;
+            hasRenderedData = true;
+            draw();
+            return;
+        }
+
+        if (hasRenderedData && startTemps.length == n) {
+            morphMode = true;
+            revealProgress = 1.0;
+        } else {
+            morphMode = false;
+            revealProgress = 0.0;
+            System.arraycopy(targetTemps, 0, currentTemps, 0, n);
+            System.arraycopy(targetRains, 0, currentRains, 0, n);
+        }
+        hasRenderedData = true;
+        animElapsed = 0.0;
+        startLoop();
+    }
+
+    private void ensureBuffers(int n) {
+        if (targetTemps.length != n) {
+            double[] oldCurT = currentTemps;
+            double[] oldCurR = currentRains;
+            startTemps = new double[n];
+            currentTemps = new double[n];
+            targetTemps = new double[n];
+            startRains = new double[n];
+            currentRains = new double[n];
+            targetRains = new double[n];
+            bufXs = new double[n];
+            bufYs = new double[n];
+            if (oldCurT.length == n) {
+                System.arraycopy(oldCurT, 0, currentTemps, 0, n);
+                System.arraycopy(oldCurR, 0, currentRains, 0, n);
+            }
+        }
+    }
+
+    private void startLoop() {
+        if (!animating) {
+            animating = true;
+            FrameClock.getInstance().register(frameListener);
+        }
+    }
+
+    private void stopLoop() {
+        if (animating) {
+            animating = false;
+            FrameClock.getInstance().unregister(frameListener);
+        }
+    }
+
+    private void onFrameTick(double dt, long nowNanos) {
+        double dur = morphMode ? MORPH_SECONDS : REVEAL_SECONDS;
+        animElapsed = Math.min(dur, animElapsed + dt);
+        double t = animElapsed / dur;
+        double eased = 1.0 - Math.pow(1.0 - t, 3);
+        int n = Math.min(points.size(), targetTemps.length);
+        if (morphMode) {
+            for (int i = 0; i < n; i++) {
+                currentTemps[i] = startTemps[i] + (targetTemps[i] - startTemps[i]) * eased;
+                currentRains[i] = startRains[i] + (targetRains[i] - startRains[i]) * eased;
+            }
+            revealProgress = 1.0;
+        } else {
+            revealProgress = eased;
+        }
+        draw();
+        if (animElapsed >= dur) {
+            revealProgress = 1.0;
+            if (n > 0) {
+                System.arraycopy(targetTemps, 0, currentTemps, 0, n);
+                System.arraycopy(targetRains, 0, currentRains, 0, n);
+            }
+            stopLoop();
+        }
     }
 
     private void updateHover(double mouseX) {
@@ -127,11 +264,11 @@ public class StripChart extends Pane {
         }
 
         boolean dark = themeMode == ThemeMode.DARK;
-        Color textColor = dark ? Color.web("#E8ECF4") : Color.web("#1B2233");
-        Color mutedColor = dark ? Color.web("#9AA4B8") : Color.web("#556075");
-        Color gridColor = dark ? Color.rgb(255, 255, 255, 0.08) : Color.rgb(27, 34, 51, 0.08);
-        Color tempColor = dark ? Color.web("#FFB86B") : Color.web("#C2610C");
-        Color rainColor = dark ? Color.rgb(124, 196, 255, 0.38) : Color.rgb(3, 105, 161, 0.32);
+        Color textColor = dark ? TEXT_DARK : TEXT_LIGHT;
+        Color mutedColor = dark ? MUTED_DARK : MUTED_LIGHT;
+        Color gridColor = dark ? GRID_DARK : GRID_LIGHT;
+        Color tempColor = dark ? TEMP_DARK : TEMP_LIGHT;
+        Color rainColor = dark ? RAIN_DARK : RAIN_LIGHT;
 
         double padLeft = 36.0;
         double padRight = 18.0;
@@ -141,8 +278,17 @@ public class StripChart extends Pane {
         double plotW = w - padLeft - padRight;
         double plotH = plotBottom - padTop;
 
-        double minT = points.stream().mapToDouble(p -> unit.formatValue(p.temperatureCelsius())).min().orElse(15.0);
-        double maxT = points.stream().mapToDouble(p -> unit.formatValue(p.temperatureCelsius())).max().orElse(30.0);
+        double minT = Double.POSITIVE_INFINITY;
+        double maxT = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < points.size(); i++) {
+            double v = unit.formatValue(points.get(i).temperatureCelsius());
+            if (v < minT) minT = v;
+            if (v > maxT) maxT = v;
+        }
+        if (minT == Double.POSITIVE_INFINITY) {
+            minT = 15.0;
+            maxT = 30.0;
+        }
         if (Math.abs(maxT - minT) < 2.0) {
             minT -= 1.0;
             maxT += 1.0;
@@ -156,7 +302,7 @@ public class StripChart extends Pane {
             gc.strokeLine(padLeft, gy, w - padRight, gy);
         }
 
-        gc.setFont(Font.font("Inter", 11));
+        gc.setFont(FONT_11);
         gc.setFill(mutedColor);
         gc.setTextAlign(TextAlignment.RIGHT);
         gc.setTextBaseline(VPos.CENTER);
@@ -164,18 +310,19 @@ public class StripChart extends Pane {
         gc.fillText(Math.round(minT) + "°", padLeft - 6, plotBottom - 4);
 
         int n = points.size();
+        ensureBuffers(n);
         double stepX = n > 1 ? plotW / (n - 1) : plotW;
-        double progress = revealProgress.get();
+        double progress = revealProgress;
 
         // Rain probability bars
         double barW = Math.max(4.0, stepX * 0.48);
         gc.setFill(rainColor);
         for (int i = 0; i < n; i++) {
-            HourlyPoint p = points.get(i);
-            if (p.precipitationProbability() <= 0) {
+            double rainPct = i < currentRains.length ? currentRains[i] : points.get(i).precipitationProbability();
+            if (rainPct <= 0.1) {
                 continue;
             }
-            double barH = (p.precipitationProbability() / 100.0) * (plotH * 0.55) * progress;
+            double barH = (rainPct / 100.0) * (plotH * 0.55) * progress;
             double bx = padLeft + i * stepX - barW / 2.0;
             gc.fillRoundRect(bx, plotBottom - barH, barW, barH, 4, 4);
         }
@@ -184,17 +331,17 @@ public class StripChart extends Pane {
         for (int i = 0; i < n; i++) {
             HourlyPoint p = points.get(i);
             AqiCategory cat = AqiCategory.fromUsAqi(p.usAqi());
-            gc.setFill(Color.web(cat.getColorHex(), 0.78));
+            gc.setFill(AQI_COLORS.getOrDefault(cat, TEMP_DARK));
             double bx = padLeft + i * stepX - (stepX * 0.42);
             double bw = Math.max(4.0, stepX * 0.84);
             gc.fillRoundRect(bx, aqiBarY, bw, 7, 3, 3);
         }
 
         // Temperature gradient fill + line
-        double[] xs = new double[n];
-        double[] ys = new double[n];
+        double[] xs = bufXs;
+        double[] ys = bufYs;
         for (int i = 0; i < n; i++) {
-            double val = unit.formatValue(points.get(i).temperatureCelsius());
+            double val = i < currentTemps.length ? currentTemps[i] : unit.formatValue(points.get(i).temperatureCelsius());
             double norm = (val - minT) / rangeT;
             xs[i] = padLeft + i * stepX;
             ys[i] = plotBottom - (norm * (plotH * 0.84) + plotH * 0.08);
@@ -202,6 +349,18 @@ public class StripChart extends Pane {
 
         int drawCount = Math.max(1, (int) Math.ceil(n * progress));
         if (drawCount >= 2) {
+            if (cachedTempFill == null
+                    || cachedFillTheme != themeMode
+                    || Math.abs(padTop - cachedFillTop) > 0.5
+                    || Math.abs(plotBottom - cachedFillBottom) > 0.5) {
+                cachedTempFill = new LinearGradient(
+                        0, padTop, 0, plotBottom, false, CycleMethod.NO_CYCLE,
+                        new Stop(0.0, Color.color(tempColor.getRed(), tempColor.getGreen(), tempColor.getBlue(), 0.24)),
+                        new Stop(1.0, Color.TRANSPARENT));
+                cachedFillTheme = themeMode;
+                cachedFillTop = padTop;
+                cachedFillBottom = plotBottom;
+            }
             gc.save();
             gc.beginPath();
             gc.moveTo(xs[0], plotBottom);
@@ -210,10 +369,7 @@ public class StripChart extends Pane {
             }
             gc.lineTo(xs[drawCount - 1], plotBottom);
             gc.closePath();
-            gc.setFill(new LinearGradient(
-                    0, padTop, 0, plotBottom, false, CycleMethod.NO_CYCLE,
-                    new Stop(0.0, Color.color(tempColor.getRed(), tempColor.getGreen(), tempColor.getBlue(), 0.24)),
-                    new Stop(1.0, Color.TRANSPARENT)));
+            gc.setFill(cachedTempFill);
             gc.fill();
             gc.restore();
 
@@ -228,7 +384,7 @@ public class StripChart extends Pane {
         }
 
         // Hour ticks
-        gc.setFont(Font.font("Inter", 11));
+        gc.setFont(FONT_11);
         gc.setFill(mutedColor);
         gc.setTextAlign(TextAlignment.CENTER);
         gc.setTextBaseline(VPos.TOP);
@@ -243,7 +399,7 @@ public class StripChart extends Pane {
             double hx = xs[hoveredIndex];
             double hy = ys[hoveredIndex];
 
-            gc.setStroke(dark ? Color.rgb(255, 255, 255, 0.35) : Color.rgb(27, 34, 51, 0.28));
+            gc.setStroke(dark ? CROSSHAIR_DARK : CROSSHAIR_LIGHT);
             gc.setLineWidth(1.0);
             gc.strokeLine(hx, padTop, hx, plotBottom);
 
@@ -251,14 +407,14 @@ public class StripChart extends Pane {
             gc.fillOval(hx - 4.5, hy - 4.5, 9, 9);
 
             String info = String.format(Locale.ROOT, "%s  %.0f%s  •  Rain %d%%  •  AQI %d",
-                    hp.localTime().format(use24Hour ? DateTimeFormatter.ofPattern("HH:mm") : DateTimeFormatter.ofPattern("h a")),
+                    hp.localTime().format(use24Hour ? FMT_HOVER_24H : FMT_HOVER_12H),
                     unit.formatValue(hp.temperatureCelsius()),
                     unit.getSymbol(),
                     hp.precipitationProbability(),
                     hp.usAqi());
             double pillW = 245;
             double px = Math.max(padLeft, Math.min(w - padRight - pillW, hx - pillW / 2.0));
-            gc.setFill(dark ? Color.rgb(15, 22, 42, 0.92) : Color.rgb(255, 253, 248, 0.95));
+            gc.setFill(dark ? PILL_DARK : PILL_LIGHT);
             gc.fillRoundRect(px, 2, pillW, 20, 10, 10);
             gc.setFill(textColor);
             gc.setTextAlign(TextAlignment.CENTER);
